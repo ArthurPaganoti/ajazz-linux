@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=AJAZZ Linux
+GenericName=Keyboard Configurator
+GenericName[pt_BR]=Configurador de Teclado
+Comment=Configure lighting, magnetic keys and key mapping of AJAZZ keyboards
+Comment[pt_BR]=Configure a luz, as teclas magnéticas e o mapa de teclas dos teclados AJAZZ
+Exec=ajazz-linux-gui
+Icon=ajazz-linux
+Terminal=false
+Categories=Settings;HardwareSettings;Utility;
+Keywords=keyboard;ajazz;rgb;magnetic;hall effect;teclado;
+StartupWMClass=ajazz-linux
