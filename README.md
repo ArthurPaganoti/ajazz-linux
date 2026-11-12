@@ -2,7 +2,7 @@
 
 Configurador não oficial para periféricos AJAZZ no Linux: teclados (incluindo os magnéticos / Hall effect), mouses e outros dispositivos. A meta é ter tudo o que o software oficial do Windows oferece: iluminação RGB, efeitos de luz, macros, remapeamento de teclas, ajuste do ponto de acionamento das teclas magnéticas e nível de bateria.
 
-> **Status:** desenvolvimento inicial. Hoje o programa, pela linha de comando, detecta os dispositivos suportados, mostra bateria, modelo e firmware, e configura todos os efeitos de luz do AJAZZ AK680 MAX pelo cabo. A interface gráfica, as teclas magnéticas, as macros e o modo 2.4G ainda estão em desenvolvimento. Este README é atualizado a cada funcionalidade nova.
+> **Status:** desenvolvimento inicial. Hoje o programa, pela linha de comando, detecta os dispositivos suportados, mostra bateria, modelo e firmware, e configura pelo cabo todos os efeitos de luz e as teclas magnéticas do AJAZZ AK680 MAX. A interface gráfica, as macros, o remapeamento e o modo 2.4G ainda estão em desenvolvimento. Este README é atualizado a cada funcionalidade nova.
 
 ## Índice
 
@@ -24,7 +24,7 @@ Configurador não oficial para periféricos AJAZZ no Linux: teclados (incluindo 
 
 | Dispositivo | ID | Família | Funciona hoje |
 |---|---|---|---|
-| AJAZZ AK680 MAX (com fio) | `3151:502f` | iot-driver | detecção, modelo e firmware, todos os efeitos de luz, brilho, velocidade, direção e cor |
+| AJAZZ AK680 MAX (com fio) | `3151:502f` | iot-driver | detecção, modelo e firmware, todos os efeitos de luz, teclas magnéticas (acionamento, soltura, rapid trigger, zona morta) |
 | Receptor 2.4G AJAZZ (teclado sem fio) | `3151:502b` | iot-driver | detecção, bateria, estado da conexão |
 | AJAZZ AJ159 APEX (2.4G 8K) | `3151:5007` | iot-driver | detecção, bateria (não testado neste projeto) |
 | AJAZZ AJ159 APEX (com fio) | `3151:5008` | iot-driver | detecção (não testado neste projeto) |
@@ -254,6 +254,54 @@ ajazz-linux lighting set --effect off
 | `--rainbow` | usa as cores do arco-íris no lugar de uma cor única |
 | `--picture-slot` | de `1` a `10`, imagem personalizada usada pelo efeito `user-picture` |
 
+### Teclas magnéticas
+
+Também funciona com o teclado conectado pelo cabo, e a configuração fica gravada no teclado.
+
+Ver a configuração de todas as teclas, ou só de algumas:
+
+```bash
+ajazz-linux magnetism show
+ajazz-linux magnetism show --keys a,w,s,d
+```
+
+```
+AJAZZ AK680 MAX
+key            actuation  release rapid-trigger rt-press rt-release dead-zone  mode
+a                   2.00     2.80           off     0.50       0.50      0.30  normal
+```
+
+Todas as distâncias são em milímetros.
+
+| Coluna | Significado |
+|---|---|
+| `actuation` | profundidade em que a tecla é acionada |
+| `release` | profundidade em que a tecla é solta |
+| `rapid-trigger` | `on` quando o rapid trigger está ligado |
+| `rt-press` | quanto a tecla precisa descer pra acionar de novo com o rapid trigger |
+| `rt-release` | quanto a tecla precisa subir pra soltar com o rapid trigger |
+| `dead-zone` | zona morta no topo do curso |
+| `mode` | modo da tecla: `normal`, `dynamic-keystroke`, `mod-tap`, `toggle-hold`, `toggle-dots`, `gamepad-key` ou `snap-tap` |
+
+Mudar a configuração. Sem `--keys`, a mudança vale pra todas as teclas:
+
+```bash
+ajazz-linux magnetism set --keys w,a,s,d --actuation 1.2 --rapid-trigger on --rapid-trigger-press 0.3 --rapid-trigger-release 0.3
+ajazz-linux magnetism set --actuation 2.0 --release 2.8
+ajazz-linux magnetism set --dead-zone 0.2
+ajazz-linux magnetism set --keys w,a,s,d --rapid-trigger off
+```
+
+| Opção | Valores |
+|---|---|
+| `--keys` | nomes separados por vírgula: letras, números, `escape`, `tab`, `caps-lock`, `left-shift`, `left-control`, `left-alt`, `left-meta`, `space`, `enter`, `backspace`, `up`, `down`, `left`, `right`, `fn` e outros |
+| `--actuation`, `--release` | de `0.10` a `3.40` |
+| `--rapid-trigger` | `on` ou `off` |
+| `--rapid-trigger-press`, `--rapid-trigger-release` | de `0.01` a `2.00` |
+| `--dead-zone` | de `0.00` a `1.00` |
+
+Os valores padrão de fábrica do AK680 MAX são: acionamento 2.00, soltura 2.80, rapid trigger desligado com sensibilidade 0.50 e zona morta 0.30.
+
 ### Listar todas as interfaces HID
 
 ```bash
@@ -345,6 +393,10 @@ crates/protocol           biblioteca: acesso ao hidraw, detecção e protocolos
   src/families/           um módulo por família de protocolo
     iot_driver/mod.rs     transporte, checksum, informações e bateria
     iot_driver/lighting.rs  efeitos de luz, direções e cores
+    iot_driver/magnetism.rs  teclas magnéticas por tecla
+  src/key_matrix.rs       posição de cada tecla na matriz do teclado
+  src/keycodes.rs         nomes das teclas pelos códigos HID
+  data/matrices/          matriz de teclas de cada modelo
 crates/cli                programa de linha de comando ajazz-linux
 packaging/udev            regra udev
 packaging/debian          scripts de instalação do .deb
@@ -367,7 +419,8 @@ Próximas peças:
 - [ ] RGB por tecla
 - [ ] Remapeamento de teclas e camadas
 - [ ] Macros
-- [ ] Teclas magnéticas: ponto de acionamento, rapid trigger e zona morta
+- [x] Teclas magnéticas pelo cabo: acionamento, soltura, rapid trigger e zona morta por tecla
+- [ ] Modos avançados por tecla: DKS, mod-tap, toggle e Snap Tap
 - [ ] Mouses: DPI, taxa de polling e botões
 - [ ] Agente como serviço do systemd
 - [ ] Interface gráfica com a porcentagem de bateria de cada dispositivo sem fio

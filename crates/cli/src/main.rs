@@ -3,9 +3,12 @@ use std::process::ExitCode;
 use ajazz_protocol::families::iot_driver::lighting::{
     ColorMode, Direction, LightingEffect, LightingSettings, RgbColor,
 };
+use ajazz_protocol::families::iot_driver::magnetism::{
+    KeyMode, KeyModeSetting, MagnetismProfile, Millimeters, TravelParameter, format_millimeters,
+};
 use ajazz_protocol::families::iot_driver::{ChargingState, IotDriverDevice};
 use ajazz_protocol::{
-    DeviceDatabase, DeviceKind, ProtocolError, ProtocolFamily, SupportedDevice,
+    DeviceDatabase, DeviceKind, KeyMatrix, ProtocolError, ProtocolFamily, SupportedDevice,
     detect_supported_devices, enumerate_hid_interfaces,
 };
 use clap::{Args, Parser, Subcommand};
@@ -34,8 +37,61 @@ enum Command {
         #[command(subcommand)]
         action: LightingAction,
     },
+    #[command(about = "Show or change magnetic switch settings per key")]
+    Magnetism {
+        #[command(subcommand)]
+        action: MagnetismAction,
+    },
     #[command(about = "List every HID interface, useful when requesting support for a new device")]
     Interfaces,
+}
+
+#[derive(Subcommand)]
+enum MagnetismAction {
+    #[command(about = "Show actuation, release, rapid trigger and dead zone of each key")]
+    Show(KeySelection),
+    #[command(about = "Change magnetic switch settings of the selected keys")]
+    Set(MagnetismArguments),
+}
+
+#[derive(Args)]
+struct KeySelection {
+    #[arg(
+        long,
+        value_delimiter = ',',
+        help = "Comma separated key names, for example a,w,s,d. All keys when omitted"
+    )]
+    keys: Vec<String>,
+}
+
+#[derive(Args)]
+struct MagnetismArguments {
+    #[command(flatten)]
+    selection: KeySelection,
+    #[arg(long, help = "Actuation point in millimeters, from 0.10 to 3.40")]
+    actuation: Option<Millimeters>,
+    #[arg(long, help = "Release point in millimeters, from 0.10 to 3.40")]
+    release: Option<Millimeters>,
+    #[arg(long, help = "Enable or disable rapid trigger")]
+    rapid_trigger: Option<Toggle>,
+    #[arg(
+        long,
+        help = "Rapid trigger press sensitivity in millimeters, from 0.01 to 2.00"
+    )]
+    rapid_trigger_press: Option<Millimeters>,
+    #[arg(
+        long,
+        help = "Rapid trigger release sensitivity in millimeters, from 0.01 to 2.00"
+    )]
+    rapid_trigger_release: Option<Millimeters>,
+    #[arg(long, help = "Dead zone in millimeters, from 0.00 to 1.00")]
+    dead_zone: Option<Millimeters>,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Toggle {
+    On,
+    Off,
 }
 
 #[derive(Subcommand)]
@@ -80,6 +136,7 @@ fn main() -> ExitCode {
         Command::Status => show_status(),
         Command::Info => show_information(),
         Command::Lighting { action } => run_lighting_action(action),
+        Command::Magnetism { action } => run_magnetism_action(action),
         Command::Interfaces => list_interfaces(),
     };
     match result {
@@ -314,6 +371,129 @@ fn list_interfaces() -> Result<(), ProtocolError> {
             usage_text,
             interface.name
         );
+    }
+    Ok(())
+}
+
+fn load_matrix(keyboard: &SupportedDevice) -> Result<KeyMatrix, ProtocolError> {
+    let matrix_name = keyboard.definition.matrix.as_deref().ok_or_else(|| {
+        ProtocolError::InvalidSetting(format!(
+            "{} has no key matrix in the device database yet",
+            keyboard.definition.name
+        ))
+    })?;
+    KeyMatrix::builtin(matrix_name)
+}
+
+fn select_positions(
+    matrix: &KeyMatrix,
+    selection: &KeySelection,
+) -> Result<Vec<(usize, String)>, ProtocolError> {
+    if selection.keys.is_empty() {
+        return Ok(matrix
+            .keys()
+            .map(|(position, name)| (position, name.to_owned()))
+            .collect());
+    }
+    selection
+        .keys
+        .iter()
+        .map(|key_name| {
+            matrix
+                .position_of(key_name)
+                .map(|position| (position, key_name.trim().to_ascii_lowercase()))
+                .ok_or_else(|| {
+                    ProtocolError::InvalidSetting(format!(
+                        "key `{key_name}` does not exist on this keyboard"
+                    ))
+                })
+        })
+        .collect()
+}
+
+fn print_magnetism_table(profile: &MagnetismProfile, positions: &[(usize, String)]) {
+    println!(
+        "{:<14} {:>9} {:>8} {:>13} {:>8} {:>10} {:>9}  mode",
+        "key", "actuation", "release", "rapid-trigger", "rt-press", "rt-release", "dead-zone"
+    );
+    for (position, name) in positions {
+        let key_mode = profile.key_mode(*position).unwrap_or(KeyModeSetting {
+            mode: KeyMode::Normal,
+            rapid_trigger: false,
+        });
+        let value = |parameter: TravelParameter| {
+            profile
+                .travel_values(parameter)
+                .get(*position)
+                .map(|value| format_millimeters(*value))
+                .unwrap_or_else(|| "-".to_owned())
+        };
+        println!(
+            "{:<14} {:>9} {:>8} {:>13} {:>8} {:>10} {:>9}  {}",
+            name,
+            value(TravelParameter::Actuation),
+            value(TravelParameter::Release),
+            if key_mode.rapid_trigger { "on" } else { "off" },
+            value(TravelParameter::RapidTriggerPress),
+            value(TravelParameter::RapidTriggerRelease),
+            value(TravelParameter::DeadZone),
+            key_mode.mode
+        );
+    }
+}
+
+fn run_magnetism_action(action: MagnetismAction) -> Result<(), ProtocolError> {
+    let keyboards = find_keyboards()?;
+    if keyboards.is_empty() {
+        println!("No supported keyboard connected by cable.");
+        return Ok(());
+    }
+    for keyboard in keyboards {
+        let matrix = load_matrix(&keyboard)?;
+        let device = IotDriverDevice::open(&keyboard.control_interface.hidraw_path)?;
+        let mut profile = device.read_magnetism_profile()?;
+        println!("{}", keyboard.definition.name);
+        match &action {
+            MagnetismAction::Show(selection) => {
+                let positions = select_positions(&matrix, selection)?;
+                print_magnetism_table(&profile, &positions);
+            }
+            MagnetismAction::Set(arguments) => {
+                let positions = select_positions(&matrix, &arguments.selection)?;
+                let travel_changes = [
+                    (TravelParameter::Actuation, arguments.actuation),
+                    (TravelParameter::Release, arguments.release),
+                    (
+                        TravelParameter::RapidTriggerPress,
+                        arguments.rapid_trigger_press,
+                    ),
+                    (
+                        TravelParameter::RapidTriggerRelease,
+                        arguments.rapid_trigger_release,
+                    ),
+                    (TravelParameter::DeadZone, arguments.dead_zone),
+                ];
+                for (parameter, change) in travel_changes {
+                    if let Some(Millimeters(hundredths)) = change {
+                        parameter.validate(hundredths)?;
+                        let values = profile.travel_values_mut(parameter);
+                        for (position, _) in &positions {
+                            values[*position] = hundredths;
+                        }
+                    }
+                }
+                if let Some(toggle) = arguments.rapid_trigger {
+                    for (position, _) in &positions {
+                        let mut setting = KeyModeSetting::from_byte(profile.key_modes[*position]);
+                        setting.rapid_trigger = matches!(toggle, Toggle::On);
+                        profile.key_modes[*position] = setting.to_byte();
+                    }
+                }
+                device.write_magnetism_profile(&profile)?;
+                let updated_profile = device.read_magnetism_profile()?;
+                print_magnetism_table(&updated_profile, &positions);
+            }
+        }
     }
     Ok(())
 }

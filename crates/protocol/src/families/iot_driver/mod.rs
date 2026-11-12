@@ -1,4 +1,5 @@
 pub mod lighting;
+pub mod magnetism;
 
 use std::path::Path;
 use std::thread;
@@ -8,12 +9,18 @@ use crate::error::ProtocolError;
 use crate::hidraw::HidrawDevice;
 
 use lighting::{LightingSettings, decode_lighting, encode_lighting};
+use magnetism::{
+    MagnetismProfile, SLOT_COUNT, TravelParameter, build_read_request, build_write_pages,
+    decode_key_modes, decode_travel_values, encode_travel_values, key_mode_read_page_count,
+    key_mode_type_code, travel_read_page_count,
+};
 
 const FEATURE_REPORT_LENGTH: usize = 65;
 const COMMAND_BODY_LENGTH: usize = FEATURE_REPORT_LENGTH - 1;
 const REPORT_ID: u8 = 0x00;
 const SETTLE_DURATION: Duration = Duration::from_millis(30);
 const RESPONSE_DELAY: Duration = Duration::from_millis(20);
+const COMMIT_SETTLE_DURATION: Duration = Duration::from_millis(400);
 const MINIMUM_STATUS_RESPONSE_LENGTH: usize = 8;
 const BATTERY_PAYLOAD_INDEX: usize = 1;
 const LINK_FLAGS_PAYLOAD_RANGE: std::ops::Range<usize> = 4..7;
@@ -108,6 +115,84 @@ impl IotDriverDevice {
         let body = encode_lighting(settings);
         self.transact(&body, ChecksumPosition::Byte8)?;
         Ok(())
+    }
+
+    pub fn read_magnetism_profile(&self) -> Result<MagnetismProfile, ProtocolError> {
+        Ok(MagnetismProfile {
+            actuation: self.read_travel_values(TravelParameter::Actuation)?,
+            release: self.read_travel_values(TravelParameter::Release)?,
+            rapid_trigger_press: self.read_travel_values(TravelParameter::RapidTriggerPress)?,
+            rapid_trigger_release: self.read_travel_values(TravelParameter::RapidTriggerRelease)?,
+            dead_zone: self.read_travel_values(TravelParameter::DeadZone)?,
+            key_modes: self.read_key_modes()?,
+        })
+    }
+
+    pub fn write_magnetism_profile(&self, profile: &MagnetismProfile) -> Result<(), ProtocolError> {
+        let lengths_are_valid = TravelParameter::ALL
+            .iter()
+            .all(|parameter| profile.travel_values(*parameter).len() == SLOT_COUNT)
+            && profile.key_modes.len() == SLOT_COUNT;
+        if !lengths_are_valid {
+            return Err(ProtocolError::InvalidSetting(format!(
+                "magnetism profile must have {SLOT_COUNT} values per parameter"
+            )));
+        }
+        self.write_pages(key_mode_type_code(), &profile.key_modes, false)?;
+        for (index, parameter) in TravelParameter::ALL.iter().enumerate() {
+            let is_last_parameter = index + 1 == TravelParameter::ALL.len();
+            let payload = encode_travel_values(profile.travel_values(*parameter));
+            self.write_pages(parameter.type_code(), &payload, is_last_parameter)?;
+        }
+        thread::sleep(COMMIT_SETTLE_DURATION);
+        Ok(())
+    }
+
+    fn read_travel_values(&self, parameter: TravelParameter) -> Result<Vec<u16>, ProtocolError> {
+        let pages = self.read_pages(parameter.type_code(), travel_read_page_count())?;
+        Ok(decode_travel_values(&pages))
+    }
+
+    fn read_key_modes(&self) -> Result<Vec<u8>, ProtocolError> {
+        let pages = self.read_pages(key_mode_type_code(), key_mode_read_page_count())?;
+        Ok(decode_key_modes(&pages))
+    }
+
+    fn read_pages(&self, type_code: u8, page_count: usize) -> Result<Vec<Vec<u8>>, ProtocolError> {
+        (0..page_count)
+            .map(|page| {
+                self.transact_without_echo(
+                    &build_read_request(type_code, page as u8),
+                    ChecksumPosition::Byte7,
+                )
+            })
+            .collect()
+    }
+
+    fn write_pages(
+        &self,
+        type_code: u8,
+        payload: &[u8],
+        commit_on_last_page: bool,
+    ) -> Result<(), ProtocolError> {
+        for page in build_write_pages(type_code, payload, commit_on_last_page) {
+            self.transact_without_echo(&page, ChecksumPosition::Byte7)?;
+        }
+        Ok(())
+    }
+
+    fn transact_without_echo(
+        &self,
+        body: &[u8],
+        checksum_position: ChecksumPosition,
+    ) -> Result<Vec<u8>, ProtocolError> {
+        let command = build_command(body, checksum_position)?;
+        self.device.send_feature_report(&command)?;
+        thread::sleep(RESPONSE_DELAY);
+        let response = self
+            .device
+            .get_feature_report(REPORT_ID, FEATURE_REPORT_LENGTH)?;
+        Ok(response.get(1..).unwrap_or_default().to_vec())
     }
 
     fn transact(

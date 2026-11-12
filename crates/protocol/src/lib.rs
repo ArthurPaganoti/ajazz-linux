@@ -4,6 +4,8 @@ pub mod discovery;
 pub mod error;
 pub mod families;
 pub mod hidraw;
+pub mod key_matrix;
+pub mod keycodes;
 pub mod report_descriptor;
 
 pub use detection::{SupportedDevice, detect_supported_devices};
@@ -11,4 +13,5 @@ pub use device_database::{DeviceDatabase, DeviceDefinition, DeviceKind, Protocol
 pub use discovery::{HidInterface, enumerate_hid_interfaces};
 pub use error::ProtocolError;
 pub use hidraw::HidrawDevice;
+pub use key_matrix::KeyMatrix;
 pub use report_descriptor::TopLevelUsage;

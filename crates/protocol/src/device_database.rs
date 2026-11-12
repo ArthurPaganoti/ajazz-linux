@@ -49,6 +49,8 @@ pub struct DeviceDefinition {
     pub family: ProtocolFamily,
     pub control_usage_page: u16,
     pub control_usage: u16,
+    #[serde(default)]
+    pub matrix: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
