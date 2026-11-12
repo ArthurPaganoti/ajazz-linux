@@ -6,18 +6,63 @@ use crate::error::ProtocolError;
 use crate::hidraw::HidrawDevice;
 
 const FEATURE_REPORT_LENGTH: usize = 65;
+const COMMAND_BODY_LENGTH: usize = FEATURE_REPORT_LENGTH - 1;
 const REPORT_ID: u8 = 0x00;
-const STATUS_POLL_OPCODE: u8 = 0xF7;
 const SETTLE_DURATION: Duration = Duration::from_millis(30);
+const RESPONSE_DELAY: Duration = Duration::from_millis(20);
 const MINIMUM_STATUS_RESPONSE_LENGTH: usize = 8;
 const BATTERY_PAYLOAD_INDEX: usize = 1;
 const LINK_FLAGS_PAYLOAD_RANGE: std::ops::Range<usize> = 4..7;
+
+const STATUS_POLL_OPCODE: u8 = 0xF7;
+const GET_INFORMATION_OPCODE: u8 = 0x8F;
+const GET_LIGHTING_OPCODE: u8 = 0x87;
+const SET_LIGHTING_OPCODE: u8 = 0x07;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChecksumPosition {
+    None,
+    Byte7,
+    Byte8,
+}
+
+impl ChecksumPosition {
+    fn index(self) -> Option<usize> {
+        match self {
+            Self::None => None,
+            Self::Byte7 => Some(7),
+            Self::Byte8 => Some(8),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusReport {
     pub battery_percent: Option<u8>,
     pub link_ready: bool,
     pub raw_payload: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceInformation {
+    pub model_identifier: u16,
+    pub firmware_version: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RgbColor {
+    pub red: u8,
+    pub green: u8,
+    pub blue: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LightingSettings {
+    pub effect: u8,
+    pub brightness: u8,
+    pub speed: u8,
+    pub option: u8,
+    pub color: RgbColor,
 }
 
 pub struct IotDriverDevice {
@@ -32,7 +77,8 @@ impl IotDriverDevice {
     }
 
     pub fn query_status(&self) -> Result<StatusReport, ProtocolError> {
-        self.send_command(STATUS_POLL_OPCODE, &[])?;
+        let command = build_command(&[STATUS_POLL_OPCODE], ChecksumPosition::None)?;
+        self.device.send_feature_report(&command)?;
         thread::sleep(SETTLE_DURATION);
         let response = self
             .device
@@ -40,28 +86,70 @@ impl IotDriverDevice {
         parse_status_report(&response)
     }
 
-    fn send_command(&self, opcode: u8, payload: &[u8]) -> Result<(), ProtocolError> {
-        let command = build_command(opcode, payload)?;
-        self.device.send_feature_report(&command)
+    pub fn query_information(&self) -> Result<DeviceInformation, ProtocolError> {
+        let response = self.transact(&[GET_INFORMATION_OPCODE], ChecksumPosition::Byte7)?;
+        parse_information(&response)
+    }
+
+    pub fn read_lighting(&self) -> Result<LightingSettings, ProtocolError> {
+        let response = self.transact(&[GET_LIGHTING_OPCODE], ChecksumPosition::Byte7)?;
+        parse_lighting(&response)
+    }
+
+    pub fn write_lighting(&self, settings: &LightingSettings) -> Result<(), ProtocolError> {
+        let body = encode_lighting(settings);
+        self.transact(&body, ChecksumPosition::Byte8)?;
+        Ok(())
+    }
+
+    fn transact(
+        &self,
+        body: &[u8],
+        checksum_position: ChecksumPosition,
+    ) -> Result<Vec<u8>, ProtocolError> {
+        let command = build_command(body, checksum_position)?;
+        self.device.send_feature_report(&command)?;
+        thread::sleep(RESPONSE_DELAY);
+        let response = self
+            .device
+            .get_feature_report(REPORT_ID, FEATURE_REPORT_LENGTH)?;
+        let response_body = response.get(1..).unwrap_or_default().to_vec();
+        if response_body.first() != body.first() {
+            return Err(ProtocolError::UnexpectedResponse(format!(
+                "expected echo of opcode {:#04x}, received {:02x?}",
+                body[0],
+                response_body.iter().take(8).collect::<Vec<_>>()
+            )));
+        }
+        Ok(response_body)
     }
 }
 
 pub fn build_command(
-    opcode: u8,
-    payload: &[u8],
+    body: &[u8],
+    checksum_position: ChecksumPosition,
 ) -> Result<[u8; FEATURE_REPORT_LENGTH], ProtocolError> {
-    let maximum_payload_length = FEATURE_REPORT_LENGTH - 2;
-    if payload.len() > maximum_payload_length {
+    if body.is_empty() || body.len() > COMMAND_BODY_LENGTH {
         return Err(ProtocolError::ReportTooLarge {
-            length: payload.len(),
-            maximum: maximum_payload_length,
+            length: body.len(),
+            maximum: COMMAND_BODY_LENGTH,
         });
     }
     let mut command = [0u8; FEATURE_REPORT_LENGTH];
     command[0] = REPORT_ID;
-    command[1] = opcode;
-    command[2..2 + payload.len()].copy_from_slice(payload);
+    command[1..1 + body.len()].copy_from_slice(body);
+    if let Some(checksum_index) = checksum_position.index() {
+        let covered_bytes = &command[1..1 + checksum_index];
+        command[1 + checksum_index] = calculate_checksum(covered_bytes);
+    }
     Ok(command)
+}
+
+pub fn calculate_checksum(covered_bytes: &[u8]) -> u8 {
+    let sum = covered_bytes
+        .iter()
+        .fold(0u8, |accumulated, byte| accumulated.wrapping_add(*byte));
+    0xFF - sum
 }
 
 pub fn parse_status_report(response: &[u8]) -> Result<StatusReport, ProtocolError> {
@@ -86,22 +174,127 @@ pub fn parse_status_report(response: &[u8]) -> Result<StatusReport, ProtocolErro
     })
 }
 
+pub fn parse_information(response_body: &[u8]) -> Result<DeviceInformation, ProtocolError> {
+    let field = |index: usize| {
+        response_body.get(index).copied().ok_or_else(|| {
+            ProtocolError::UnexpectedResponse("information response is too short".to_owned())
+        })
+    };
+    Ok(DeviceInformation {
+        model_identifier: u16::from_le_bytes([field(1)?, field(2)?]),
+        firmware_version: u16::from_le_bytes([field(7)?, field(8)?]),
+    })
+}
+
+pub fn parse_lighting(response_body: &[u8]) -> Result<LightingSettings, ProtocolError> {
+    let fields = response_body.get(1..8).ok_or_else(|| {
+        ProtocolError::UnexpectedResponse("lighting response is too short".to_owned())
+    })?;
+    Ok(LightingSettings {
+        effect: fields[0],
+        brightness: fields[1],
+        speed: fields[2],
+        option: fields[3],
+        color: RgbColor {
+            red: fields[4],
+            green: fields[5],
+            blue: fields[6],
+        },
+    })
+}
+
+pub fn encode_lighting(settings: &LightingSettings) -> [u8; 8] {
+    [
+        SET_LIGHTING_OPCODE,
+        settings.effect,
+        settings.brightness,
+        settings.speed,
+        settings.option,
+        settings.color.red,
+        settings.color.green,
+        settings.color.blue,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn builds_status_poll_command() {
-        let command = build_command(STATUS_POLL_OPCODE, &[]).unwrap();
-        assert_eq!(command.len(), FEATURE_REPORT_LENGTH);
-        assert_eq!(command[0], REPORT_ID);
+    fn builds_information_request_with_checksum_at_byte_seven() {
+        let command = build_command(&[GET_INFORMATION_OPCODE], ChecksumPosition::Byte7).unwrap();
+        assert_eq!(
+            &command[..9],
+            &[0x00, 0x8F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x70]
+        );
+    }
+
+    #[test]
+    fn builds_lighting_command_captured_from_vendor_application() {
+        let settings = LightingSettings {
+            effect: 0x01,
+            brightness: 0x04,
+            speed: 0x04,
+            option: 0x07,
+            color: RgbColor {
+                red: 0xFF,
+                green: 0x00,
+                blue: 0x00,
+            },
+        };
+        let command = build_command(&encode_lighting(&settings), ChecksumPosition::Byte8).unwrap();
+        assert_eq!(
+            &command[1..10],
+            &[0x07, 0x01, 0x04, 0x04, 0x07, 0xFF, 0x00, 0x00, 0xE9]
+        );
+    }
+
+    #[test]
+    fn checksums_match_captured_vendor_commands() {
+        assert_eq!(calculate_checksum(&[0x1D, 0x03, 0, 0, 0, 0, 0]), 0xDF);
+        assert_eq!(calculate_checksum(&[0x8A, 0x00, 0xFF, 0x01, 0, 0, 0]), 0x75);
+        assert_eq!(
+            calculate_checksum(&[0x07, 0x01, 0x04, 0x04, 0x08, 0xB4, 0xB4, 0xB4]),
+            0xCB
+        );
+    }
+
+    #[test]
+    fn status_poll_has_no_checksum() {
+        let command = build_command(&[STATUS_POLL_OPCODE], ChecksumPosition::None).unwrap();
         assert_eq!(command[1], STATUS_POLL_OPCODE);
         assert!(command[2..].iter().all(|byte| *byte == 0));
     }
 
     #[test]
-    fn rejects_oversized_payload() {
-        assert!(build_command(0x01, &[0u8; 64]).is_err());
+    fn rejects_empty_and_oversized_bodies() {
+        assert!(build_command(&[], ChecksumPosition::None).is_err());
+        assert!(build_command(&[0u8; 65], ChecksumPosition::None).is_err());
+    }
+
+    #[test]
+    fn parses_information_from_ak680_max() {
+        let response = [0x8F, 0x20, 0x09, 0, 0, 0, 0, 0x17, 0x03, 0];
+        let information = parse_information(&response).unwrap();
+        assert_eq!(information.model_identifier, 2336);
+        assert_eq!(information.firmware_version, 0x0317);
+    }
+
+    #[test]
+    fn parses_lighting_read_back_from_ak680_max() {
+        let response = [0x87, 0x01, 0x04, 0x04, 0x07, 0xFF, 0x00, 0x00, 0x00];
+        let settings = parse_lighting(&response).unwrap();
+        assert_eq!(settings.effect, 0x01);
+        assert_eq!(settings.brightness, 0x04);
+        assert_eq!(settings.option, 0x07);
+        assert_eq!(
+            settings.color,
+            RgbColor {
+                red: 0xFF,
+                green: 0x00,
+                blue: 0x00
+            }
+        );
     }
 
     #[test]
@@ -122,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_short_response() {
+    fn rejects_short_status_response() {
         assert!(parse_status_report(&[0x00, 0x01]).is_err());
     }
 }

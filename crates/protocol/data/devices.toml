@@ -24,3 +24,12 @@ kind = "mouse"
 family = "iot-driver"
 control_usage_page = 0xffff
 control_usage = 0x02
+
+[[device]]
+name = "AJAZZ AK680 MAX"
+vendor_id = 0x3151
+product_id = 0x502f
+kind = "keyboard"
+family = "iot-driver"
+control_usage_page = 0xffff
+control_usage = 0x02
