@@ -1,3 +1,4 @@
+pub mod keymap;
 pub mod lighting;
 pub mod magnetism;
 
@@ -7,7 +8,12 @@ use std::time::Duration;
 
 use crate::error::ProtocolError;
 use crate::hidraw::HidrawDevice;
+use crate::key_matrix::MatrixEntry;
 
+use keymap::{
+    GET_PROFILE_OPCODE, KEYMAP_PAGE_COUNT, build_function_layer_read_request, build_key_write,
+    build_keymap_read_request, decode_keymap_pages,
+};
 use lighting::{LightingSettings, decode_lighting, encode_lighting};
 use magnetism::{
     MagnetismProfile, SLOT_COUNT, TravelParameter, build_read_request, build_write_pages,
@@ -115,6 +121,56 @@ impl IotDriverDevice {
         let body = encode_lighting(settings);
         self.transact(&body, ChecksumPosition::Byte8)?;
         Ok(())
+    }
+
+    pub fn current_profile(&self) -> Result<u8, ProtocolError> {
+        let response = self.transact(&[GET_PROFILE_OPCODE], ChecksumPosition::Byte7)?;
+        response_field(&response, 1)
+    }
+
+    pub fn read_keymap(&self, profile: u8, layer: u8) -> Result<Vec<MatrixEntry>, ProtocolError> {
+        let pages = (0..KEYMAP_PAGE_COUNT)
+            .map(|page| {
+                self.transact_without_echo(
+                    &build_keymap_read_request(profile, page, layer),
+                    ChecksumPosition::Byte7,
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(decode_keymap_pages(&pages))
+    }
+
+    pub fn read_function_layer(&self, profile: u8) -> Result<Vec<MatrixEntry>, ProtocolError> {
+        let pages = (0..KEYMAP_PAGE_COUNT)
+            .map(|page| {
+                self.transact_without_echo(
+                    &build_function_layer_read_request(profile, page),
+                    ChecksumPosition::Byte7,
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(decode_keymap_pages(&pages))
+    }
+
+    pub fn write_key(
+        &self,
+        profile: u8,
+        position: usize,
+        entry: MatrixEntry,
+    ) -> Result<(), ProtocolError> {
+        let position = u8::try_from(position).map_err(|_| {
+            ProtocolError::InvalidSetting(format!("key position {position} is out of range"))
+        })?;
+        self.transact_without_echo(
+            &build_key_write(profile, position, entry),
+            ChecksumPosition::Byte7,
+        )?;
+        thread::sleep(SETTLE_DURATION);
+        Ok(())
+    }
+
+    pub fn wait_until_saved(&self) {
+        thread::sleep(COMMIT_SETTLE_DURATION);
     }
 
     pub fn read_magnetism_profile(&self) -> Result<MagnetismProfile, ProtocolError> {

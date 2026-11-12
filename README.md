@@ -2,7 +2,7 @@
 
 Configurador não oficial para periféricos AJAZZ no Linux: teclados (incluindo os magnéticos / Hall effect), mouses e outros dispositivos. A meta é ter tudo o que o software oficial do Windows oferece: iluminação RGB, efeitos de luz, macros, remapeamento de teclas, ajuste do ponto de acionamento das teclas magnéticas e nível de bateria.
 
-> **Status:** desenvolvimento inicial. Hoje o programa, pela linha de comando, detecta os dispositivos suportados, mostra bateria, modelo e firmware, e configura pelo cabo todos os efeitos de luz e as teclas magnéticas do AJAZZ AK680 MAX. A interface gráfica, as macros, o remapeamento e o modo 2.4G ainda estão em desenvolvimento. Este README é atualizado a cada funcionalidade nova.
+> **Status:** desenvolvimento inicial. Hoje o programa, pela linha de comando, detecta os dispositivos suportados, mostra bateria, modelo e firmware, e configura pelo cabo todos os efeitos de luz e as teclas magnéticas do AJAZZ AK680 MAX. Também remapeia teclas. A interface gráfica, as macros, a camada Fn e o modo 2.4G ainda estão em desenvolvimento. Este README é atualizado a cada funcionalidade nova.
 
 ## Índice
 
@@ -24,7 +24,7 @@ Configurador não oficial para periféricos AJAZZ no Linux: teclados (incluindo 
 
 | Dispositivo | ID | Família | Funciona hoje |
 |---|---|---|---|
-| AJAZZ AK680 MAX (com fio) | `3151:502f` | iot-driver | detecção, modelo e firmware, todos os efeitos de luz, teclas magnéticas (acionamento, soltura, rapid trigger, zona morta) |
+| AJAZZ AK680 MAX (com fio) | `3151:502f` | iot-driver | detecção, modelo e firmware, todos os efeitos de luz, teclas magnéticas (acionamento, soltura, rapid trigger, zona morta), remapeamento de teclas |
 | Receptor 2.4G AJAZZ (teclado sem fio) | `3151:502b` | iot-driver | detecção, bateria, estado da conexão |
 | AJAZZ AJ159 APEX (2.4G 8K) | `3151:5007` | iot-driver | detecção, bateria (não testado neste projeto) |
 | AJAZZ AJ159 APEX (com fio) | `3151:5008` | iot-driver | detecção (não testado neste projeto) |
@@ -302,6 +302,30 @@ ajazz-linux magnetism set --keys w,a,s,d --rapid-trigger off
 
 Os valores padrão de fábrica do AK680 MAX são: acionamento 2.00, soltura 2.80, rapid trigger desligado com sensibilidade 0.50 e zona morta 0.30.
 
+### Remapeamento de teclas
+
+Funciona com o teclado conectado pelo cabo. A configuração fica gravada no perfil ativo do teclado.
+
+Ver o que cada tecla faz na camada principal e na camada Fn:
+
+```bash
+ajazz-linux keys show
+ajazz-linux keys show --function-layer
+```
+
+Fazer uma tecla enviar outra, desativar uma tecla ou restaurar a função de fábrica:
+
+```bash
+ajazz-linux keys set caps-lock escape
+ajazz-linux keys disable left-meta
+ajazz-linux keys reset caps-lock left-meta
+ajazz-linux keys reset
+```
+
+Sem nomes de tecla, `keys reset` restaura o teclado inteiro. Os nomes aceitos são os mesmos da seção [Teclas magnéticas](#teclas-magnéticas), além de `f1` a `f12`, `insert`, `home`, `end`, `page-up`, `page-down`, `print-screen`, `pause`, `menu` e as teclas do teclado numérico (`keypad-1`, `keypad-plus`...).
+
+Na camada Fn, funções especiais como troca de canal Bluetooth/2.4G, controle de mídia e ajuste de luz aparecem como `special:xxxxxxxx`. Elas ainda não podem ser alteradas pelo programa.
+
 ### Listar todas as interfaces HID
 
 ```bash
@@ -394,6 +418,7 @@ crates/protocol           biblioteca: acesso ao hidraw, detecção e protocolos
     iot_driver/mod.rs     transporte, checksum, informações e bateria
     iot_driver/lighting.rs  efeitos de luz, direções e cores
     iot_driver/magnetism.rs  teclas magnéticas por tecla
+    iot_driver/keymap.rs  leitura e gravação do mapa de teclas
   src/key_matrix.rs       posição de cada tecla na matriz do teclado
   src/keycodes.rs         nomes das teclas pelos códigos HID
   data/matrices/          matriz de teclas de cada modelo
@@ -417,7 +442,8 @@ Próximas peças:
 - [x] Iluminação pelo cabo: todos os efeitos, cor, arco-íris, brilho, velocidade e direção
 - [ ] Iluminação e configuração pelo receptor 2.4G
 - [ ] RGB por tecla
-- [ ] Remapeamento de teclas e camadas
+- [x] Remapeamento de teclas da camada principal pelo cabo
+- [ ] Edição da camada Fn e funções especiais (mídia, canais, luz)
 - [ ] Macros
 - [x] Teclas magnéticas pelo cabo: acionamento, soltura, rapid trigger e zona morta por tecla
 - [ ] Modos avançados por tecla: DKS, mod-tap, toggle e Snap Tap

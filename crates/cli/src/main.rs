@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 
+use ajazz_protocol::families::iot_driver::keymap::{disabled_entry, keyboard_entry};
 use ajazz_protocol::families::iot_driver::lighting::{
     ColorMode, Direction, LightingEffect, LightingSettings, RgbColor,
 };
@@ -7,6 +8,8 @@ use ajazz_protocol::families::iot_driver::magnetism::{
     KeyMode, KeyModeSetting, MagnetismProfile, Millimeters, TravelParameter, format_millimeters,
 };
 use ajazz_protocol::families::iot_driver::{ChargingState, IotDriverDevice};
+use ajazz_protocol::key_matrix::MatrixEntry;
+use ajazz_protocol::keycodes::key_usage;
 use ajazz_protocol::{
     DeviceDatabase, DeviceKind, KeyMatrix, ProtocolError, ProtocolFamily, SupportedDevice,
     detect_supported_devices, enumerate_hid_interfaces,
@@ -42,8 +45,39 @@ enum Command {
         #[command(subcommand)]
         action: MagnetismAction,
     },
+    #[command(about = "Show or remap keys")]
+    Keys {
+        #[command(subcommand)]
+        action: KeysAction,
+    },
     #[command(about = "List every HID interface, useful when requesting support for a new device")]
     Interfaces,
+}
+
+#[derive(Subcommand)]
+enum KeysAction {
+    #[command(about = "Show what each key does")]
+    Show {
+        #[arg(long, help = "Show the Fn layer instead of the main layer")]
+        function_layer: bool,
+    },
+    #[command(about = "Make a key send another key, for example `keys set caps-lock escape`")]
+    Set {
+        #[arg(help = "Physical key to change")]
+        key: String,
+        #[arg(help = "Key it should send")]
+        target: String,
+    },
+    #[command(about = "Disable a key")]
+    Disable {
+        #[arg(help = "Physical key to disable")]
+        key: String,
+    },
+    #[command(about = "Restore the factory function of keys")]
+    Reset {
+        #[arg(help = "Physical keys to restore. All keys when omitted")]
+        keys: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -129,7 +163,14 @@ struct LightingArguments {
     picture_slot: Option<u8>,
 }
 
+fn restore_default_broken_pipe_behavior() {
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+}
+
 fn main() -> ExitCode {
+    restore_default_broken_pipe_behavior();
     let command_line = CommandLine::parse();
     let result = match command_line.command {
         Command::List => list_devices(),
@@ -137,6 +178,7 @@ fn main() -> ExitCode {
         Command::Info => show_information(),
         Command::Lighting { action } => run_lighting_action(action),
         Command::Magnetism { action } => run_magnetism_action(action),
+        Command::Keys { action } => run_keys_action(action),
         Command::Interfaces => list_interfaces(),
     };
     match result {
@@ -492,6 +534,103 @@ fn run_magnetism_action(action: MagnetismAction) -> Result<(), ProtocolError> {
                 device.write_magnetism_profile(&profile)?;
                 let updated_profile = device.read_magnetism_profile()?;
                 print_magnetism_table(&updated_profile, &positions);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn describe_entry(entry: MatrixEntry) -> String {
+    if entry.bytes == [0, 0, 0, 0] {
+        return "disabled".to_owned();
+    }
+    entry.name().map(str::to_owned).unwrap_or_else(|| {
+        format!(
+            "special:{:02x}{:02x}{:02x}{:02x}",
+            entry.bytes[0], entry.bytes[1], entry.bytes[2], entry.bytes[3]
+        )
+    })
+}
+
+fn position_of_key(matrix: &KeyMatrix, key: &str) -> Result<usize, ProtocolError> {
+    matrix.position_of(key).ok_or_else(|| {
+        ProtocolError::InvalidSetting(format!("key `{key}` does not exist on this keyboard"))
+    })
+}
+
+fn run_keys_action(action: KeysAction) -> Result<(), ProtocolError> {
+    let keyboards = find_keyboards()?;
+    if keyboards.is_empty() {
+        println!("No supported keyboard connected by cable.");
+        return Ok(());
+    }
+    for keyboard in keyboards {
+        let matrix = load_matrix(&keyboard)?;
+        let device = IotDriverDevice::open(&keyboard.control_interface.hidraw_path)?;
+        let profile = device.current_profile()?;
+        println!("{} (profile {})", keyboard.definition.name, profile + 1);
+        let changed_positions: Vec<usize> = match &action {
+            KeysAction::Show { function_layer } => {
+                let entries = if *function_layer {
+                    device.read_function_layer(profile)?
+                } else {
+                    device.read_keymap(profile, 0)?
+                };
+                for (position, name) in matrix.keys() {
+                    if let Some(entry) = entries.get(position) {
+                        let description = describe_entry(*entry);
+                        if *function_layer && description == "disabled" {
+                            continue;
+                        }
+                        println!("{name:<14} -> {description}");
+                    }
+                }
+                Vec::new()
+            }
+            KeysAction::Set { key, target } => {
+                let position = position_of_key(&matrix, key)?;
+                let usage = key_usage(target).ok_or_else(|| {
+                    ProtocolError::InvalidSetting(format!("unknown target key `{target}`"))
+                })?;
+                device.write_key(profile, position, keyboard_entry(usage))?;
+                vec![position]
+            }
+            KeysAction::Disable { key } => {
+                let position = position_of_key(&matrix, key)?;
+                device.write_key(profile, position, disabled_entry())?;
+                vec![position]
+            }
+            KeysAction::Reset { keys } => {
+                let positions: Vec<usize> = if keys.is_empty() {
+                    matrix.keys().map(|(position, _)| position).collect()
+                } else {
+                    keys.iter()
+                        .map(|key| position_of_key(&matrix, key))
+                        .collect::<Result<_, _>>()?
+                };
+                let current_entries = device.read_keymap(profile, 0)?;
+                for position in &positions {
+                    let factory_entry = matrix.entry(*position).unwrap_or(disabled_entry());
+                    if current_entries.get(*position) != Some(&factory_entry) {
+                        device.write_key(profile, *position, factory_entry)?;
+                    }
+                }
+                positions
+            }
+        };
+        if !changed_positions.is_empty() {
+            device.wait_until_saved();
+            let entries = device.read_keymap(profile, 0)?;
+            for position in changed_positions {
+                let name = matrix
+                    .entry(position)
+                    .and_then(|entry| entry.name())
+                    .unwrap_or("?");
+                let description = entries
+                    .get(position)
+                    .map(|entry| describe_entry(*entry))
+                    .unwrap_or_default();
+                println!("{name:<14} -> {description}");
             }
         }
     }

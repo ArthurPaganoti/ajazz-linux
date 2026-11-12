@@ -2,7 +2,7 @@ use crate::error::ProtocolError;
 use crate::keycodes::{key_name, key_usage};
 
 const AK680_MAX_MATRIX: &str = include_str!("../data/matrices/ak680-max.txt");
-const FUNCTION_KEY_ENTRY_TYPE: u8 = 0x0A;
+const FUNCTION_KEY_ENTRY: [u8; 4] = [0x0A, 0x01, 0x00, 0x00];
 pub const FUNCTION_KEY_NAME: &str = "fn";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,7 +16,7 @@ impl MatrixEntry {
     }
 
     pub fn is_function_key(&self) -> bool {
-        self.bytes[0] == FUNCTION_KEY_ENTRY_TYPE
+        self.bytes == FUNCTION_KEY_ENTRY
     }
 
     pub fn name(&self) -> Option<&'static str> {
