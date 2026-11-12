@@ -1,6 +1,18 @@
-[package]
-name = "ajazz-linux"
+[workspace]
+members = ["crates/protocol", "crates/cli"]
+resolver = "3"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/ArthurPaganoti/ajazz-linux"
+rust-version = "1.85"
 
-[dependencies]
+[workspace.dependencies]
+ajazz-protocol = { path = "crates/protocol" }
+clap = { version = "4", features = ["derive"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+toml = "0.9"

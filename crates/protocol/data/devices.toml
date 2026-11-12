@@ -1,0 +1,26 @@
+[[device]]
+name = "AJAZZ 2.4G Receiver"
+vendor_id = 0x3151
+product_id = 0x502b
+kind = "receiver"
+family = "iot-driver"
+control_usage_page = 0xffff
+control_usage = 0x02
+
+[[device]]
+name = "AJAZZ AJ159 APEX (2.4G 8K)"
+vendor_id = 0x3151
+product_id = 0x5007
+kind = "mouse"
+family = "iot-driver"
+control_usage_page = 0xffff
+control_usage = 0x02
+
+[[device]]
+name = "AJAZZ AJ159 APEX (Wired)"
+vendor_id = 0x3151
+product_id = 0x5008
+kind = "mouse"
+family = "iot-driver"
+control_usage_page = 0xffff
+control_usage = 0x02
