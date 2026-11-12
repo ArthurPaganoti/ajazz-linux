@@ -1,0 +1,29 @@
+[package]
+name = "ajazz-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "ajazz-linux"
+path = "src/main.rs"
+
+[dependencies]
+ajazz-protocol.workspace = true
+clap.workspace = true
+
+[package.metadata.deb]
+name = "ajazz-linux"
+maintainer = "Arthur Paganoti"
+copyright = "2026, Arthur Paganoti"
+section = "utils"
+priority = "optional"
+extended-description = "Unofficial configurator for AJAZZ keyboards, mice and receivers."
+maintainer-scripts = "../../packaging/debian"
+assets = [
+    ["target/release/ajazz-linux", "usr/bin/", "755"],
+    ["../../packaging/udev/70-ajazz-linux.rules", "usr/lib/udev/rules.d/", "644"],
+    ["../../README.md", "usr/share/doc/ajazz-linux/README.md", "644"],
+]
