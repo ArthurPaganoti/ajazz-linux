@@ -51,6 +51,8 @@ pub struct DeviceDefinition {
     pub control_usage: u16,
     #[serde(default)]
     pub matrix: Option<String>,
+    #[serde(default)]
+    pub layout: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -34,3 +34,4 @@ family = "iot-driver"
 control_usage_page = 0xffff
 control_usage = 0x02
 matrix = "ak680-max"
+layout = "ak680-max"

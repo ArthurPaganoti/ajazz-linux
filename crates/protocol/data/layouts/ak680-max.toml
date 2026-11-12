@@ -1,0 +1,476 @@
+[[key]]
+label = "Esc"
+usage = 41
+x = 0.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "1"
+usage = 30
+x = 1.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "2"
+usage = 31
+x = 2.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "3"
+usage = 32
+x = 3.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "4"
+usage = 33
+x = 4.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "5"
+usage = 34
+x = 5.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "6"
+usage = 35
+x = 6.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "7"
+usage = 36
+x = 7.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "8"
+usage = 37
+x = 8.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "9"
+usage = 38
+x = 9.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "0"
+usage = 39
+x = 10.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "-"
+usage = 45
+x = 11.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "="
+usage = 46
+x = 12.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "Backspace"
+usage = 42
+x = 13.0
+y = 0
+width = 2.0
+
+[[key]]
+label = "Home"
+usage = 74
+x = 15.0
+y = 0
+width = 1.0
+
+[[key]]
+label = "Tab"
+usage = 43
+x = 0.0
+y = 1
+width = 1.5
+
+[[key]]
+label = "Q"
+usage = 20
+x = 1.5
+y = 1
+width = 1.0
+
+[[key]]
+label = "W"
+usage = 26
+x = 2.5
+y = 1
+width = 1.0
+
+[[key]]
+label = "E"
+usage = 8
+x = 3.5
+y = 1
+width = 1.0
+
+[[key]]
+label = "R"
+usage = 21
+x = 4.5
+y = 1
+width = 1.0
+
+[[key]]
+label = "T"
+usage = 23
+x = 5.5
+y = 1
+width = 1.0
+
+[[key]]
+label = "Y"
+usage = 28
+x = 6.5
+y = 1
+width = 1.0
+
+[[key]]
+label = "U"
+usage = 24
+x = 7.5
+y = 1
+width = 1.0
+
+[[key]]
+label = "I"
+usage = 12
+x = 8.5
+y = 1
+width = 1.0
+
+[[key]]
+label = "O"
+usage = 18
+x = 9.5
+y = 1
+width = 1.0
+
+[[key]]
+label = "P"
+usage = 19
+x = 10.5
+y = 1
+width = 1.0
+
+[[key]]
+label = "["
+usage = 47
+x = 11.5
+y = 1
+width = 1.0
+
+[[key]]
+label = "]"
+usage = 48
+x = 12.5
+y = 1
+width = 1.0
+
+[[key]]
+label = "\\"
+usage = 49
+x = 13.5
+y = 1
+width = 1.5
+
+[[key]]
+label = "Delete"
+usage = 76
+x = 15.0
+y = 1
+width = 1.0
+
+[[key]]
+label = "Caps Lock"
+usage = 57
+x = 0.0
+y = 2
+width = 1.75
+
+[[key]]
+label = "A"
+usage = 4
+x = 1.75
+y = 2
+width = 1.0
+
+[[key]]
+label = "S"
+usage = 22
+x = 2.75
+y = 2
+width = 1.0
+
+[[key]]
+label = "D"
+usage = 7
+x = 3.75
+y = 2
+width = 1.0
+
+[[key]]
+label = "F"
+usage = 9
+x = 4.75
+y = 2
+width = 1.0
+
+[[key]]
+label = "G"
+usage = 10
+x = 5.75
+y = 2
+width = 1.0
+
+[[key]]
+label = "H"
+usage = 11
+x = 6.75
+y = 2
+width = 1.0
+
+[[key]]
+label = "J"
+usage = 13
+x = 7.75
+y = 2
+width = 1.0
+
+[[key]]
+label = "K"
+usage = 14
+x = 8.75
+y = 2
+width = 1.0
+
+[[key]]
+label = "L"
+usage = 15
+x = 9.75
+y = 2
+width = 1.0
+
+[[key]]
+label = ";"
+usage = 51
+x = 10.75
+y = 2
+width = 1.0
+
+[[key]]
+label = "'"
+usage = 52
+x = 11.75
+y = 2
+width = 1.0
+
+[[key]]
+label = "Enter"
+usage = 40
+x = 12.75
+y = 2
+width = 2.25
+
+[[key]]
+label = "PgUp"
+usage = 75
+x = 15.0
+y = 2
+width = 1.0
+
+[[key]]
+label = "Shift"
+usage = 225
+x = 0.0
+y = 3
+width = 2.25
+
+[[key]]
+label = "Z"
+usage = 29
+x = 2.25
+y = 3
+width = 1.0
+
+[[key]]
+label = "X"
+usage = 27
+x = 3.25
+y = 3
+width = 1.0
+
+[[key]]
+label = "C"
+usage = 6
+x = 4.25
+y = 3
+width = 1.0
+
+[[key]]
+label = "V"
+usage = 25
+x = 5.25
+y = 3
+width = 1.0
+
+[[key]]
+label = "B"
+usage = 5
+x = 6.25
+y = 3
+width = 1.0
+
+[[key]]
+label = "N"
+usage = 17
+x = 7.25
+y = 3
+width = 1.0
+
+[[key]]
+label = "M"
+usage = 16
+x = 8.25
+y = 3
+width = 1.0
+
+[[key]]
+label = ","
+usage = 54
+x = 9.25
+y = 3
+width = 1.0
+
+[[key]]
+label = "."
+usage = 55
+x = 10.25
+y = 3
+width = 1.0
+
+[[key]]
+label = "/"
+usage = 56
+x = 11.25
+y = 3
+width = 1.0
+
+[[key]]
+label = "Shift"
+usage = 229
+x = 12.25
+y = 3
+width = 1.75
+
+[[key]]
+label = "↑"
+usage = 82
+x = 14.0
+y = 3
+width = 1.0
+
+[[key]]
+label = "PgDn"
+usage = 78
+x = 15.0
+y = 3
+width = 1.0
+
+[[key]]
+label = "Ctrl"
+usage = 224
+x = 0.0
+y = 4
+width = 1.25
+
+[[key]]
+label = "Win"
+usage = 227
+x = 1.25
+y = 4
+width = 1.25
+
+[[key]]
+label = "Alt"
+usage = 226
+x = 2.5
+y = 4
+width = 1.25
+
+[[key]]
+label = ""
+usage = 44
+x = 3.75
+y = 4
+width = 6.25
+
+[[key]]
+label = "Alt"
+usage = 230
+x = 10.0
+y = 4
+width = 1.0
+
+[[key]]
+label = "Fn"
+usage = 0
+x = 11.0
+y = 4
+width = 1.0
+function_key = true
+
+[[key]]
+label = "Ctrl"
+usage = 228
+x = 12.0
+y = 4
+width = 1.0
+
+[[key]]
+label = "←"
+usage = 80
+x = 13.0
+y = 4
+width = 1.0
+
+[[key]]
+label = "↓"
+usage = 81
+x = 14.0
+y = 4
+width = 1.0
+
+[[key]]
+label = "→"
+usage = 79
+x = 15.0
+y = 4
+width = 1.0
