@@ -1,8 +1,8 @@
 # ajazz-linux
 
-Configurador não oficial para periféricos AJAZZ no Linux: teclados (incluindo os magnéticos / Hall effect), mouses e outros dispositivos. A meta é ter tudo o que o software oficial do Windows oferece: iluminação RGB, efeitos de luz, macros, remapeamento de teclas e ajuste do ponto de acionamento das teclas magnéticas.
+Configurador não oficial para periféricos AJAZZ no Linux: teclados (incluindo os magnéticos / Hall effect), mouses e outros dispositivos. A meta é ter tudo o que o software oficial do Windows oferece: iluminação RGB, efeitos de luz, macros, remapeamento de teclas, ajuste do ponto de acionamento das teclas magnéticas e nível de bateria.
 
-> **Status:** desenvolvimento inicial. O projeto ainda não configura nenhum dispositivo. Este README é atualizado a cada funcionalidade nova.
+> **Status:** desenvolvimento inicial. Hoje o programa detecta os dispositivos suportados e mostra a bateria e o estado da conexão pela linha de comando. A interface gráfica e as configurações de luz, teclas e macros ainda estão em desenvolvimento. Este README é atualizado a cada funcionalidade nova.
 
 ## Índice
 
@@ -11,41 +11,90 @@ Configurador não oficial para periféricos AJAZZ no Linux: teclados (incluindo 
 3. [Instalação pelo pacote .deb](#instalação-pelo-pacote-deb)
 4. [Compilando a partir do código-fonte](#compilando-a-partir-do-código-fonte)
 5. [Permissões de acesso (regra udev)](#permissões-de-acesso-regra-udev)
-6. [Identificando o seu dispositivo](#identificando-o-seu-dispositivo)
-7. [Solução de problemas](#solução-de-problemas)
-8. [Arquitetura](#arquitetura)
-9. [Roteiro](#roteiro)
-10. [Contribuindo](#contribuindo)
-11. [Licença](#licença)
+6. [Uso](#uso)
+7. [Identificando o seu dispositivo](#identificando-o-seu-dispositivo)
+8. [Adicionando um dispositivo novo](#adicionando-um-dispositivo-novo)
+9. [Solução de problemas](#solução-de-problemas)
+10. [Arquitetura](#arquitetura)
+11. [Roteiro](#roteiro)
+12. [Contribuindo](#contribuindo)
+13. [Licença](#licença)
 
 ## Dispositivos
 
-| Família de protocolo | Vendor ID | Exemplos | Status |
+| Dispositivo | ID | Família | Funciona hoje |
 |---|---|---|---|
-| iot_driver (AJAZZ e rebrands) | `3151` | receptor 2.4G `3151:502b`, teclados magnéticos, mouses AJ159 | em pesquisa |
-| SONiX AK820 Pro | `0c45` | AK820 Pro | planejado |
-| AK820 Max | `1a2c` | AK820 Max Plus | planejado |
+| Receptor 2.4G AJAZZ (teclado sem fio) | `3151:502b` | iot-driver | detecção, bateria, estado da conexão |
+| AJAZZ AJ159 APEX (2.4G 8K) | `3151:5007` | iot-driver | detecção, bateria (não testado neste projeto) |
+| AJAZZ AJ159 APEX (com fio) | `3151:5008` | iot-driver | detecção (não testado neste projeto) |
 
-Se o seu dispositivo não está na lista, abra uma issue com a saída dos comandos da seção [Identificando o seu dispositivo](#identificando-o-seu-dispositivo).
+Famílias planejadas:
+
+| Família | Vendor ID | Exemplos |
+|---|---|---|
+| iot-driver (AJAZZ e rebrands) | `3151`, `342d`, `347a`, `374a`, `3794` | teclados magnéticos, mouses AJ159 |
+| SONiX AK820 Pro | `0c45` | AK820 Pro |
+| AK820 Max | `1a2c` | AK820 Max Plus |
+
+Se o seu dispositivo não está na lista, veja [Identificando o seu dispositivo](#identificando-o-seu-dispositivo) e abra uma issue.
 
 ## Requisitos
 
-- Linux com `systemd` e `udev`. Desenvolvido e testado no Zorin OS 17, que é baseado no Ubuntu 22.04.
+- Linux com `systemd` e `udev`.
+- Para usar o pacote `.deb`: `glibc` 2.34 ou mais nova.
 - Para compilar:
   - Rust estável, versão 1.85 ou mais nova (edition 2024).
-  - `build-essential`, `pkg-config`, `libudev-dev`.
+  - `build-essential`.
+
+### Distribuições compatíveis
+
+O programa só depende da `glibc` do sistema, então o mesmo pacote `.deb` funciona em toda distribuição baseada em Ubuntu 22.04 ou mais nova.
+
+| Distribuição | Base | Pacote `.deb` | Compilando do código-fonte |
+|---|---|---|---|
+| Zorin OS 17 | Ubuntu 22.04 | sim, testado | sim, testado |
+| Linux Mint 21.x (Cinnamon, MATE, Xfce) | Ubuntu 22.04 | sim | sim |
+| Linux Mint 22.x (Cinnamon, MATE, Xfce) | Ubuntu 24.04 | sim | sim |
+| Ubuntu 22.04, 24.04 e mais novos | — | sim | sim |
+| Pop!_OS 22.04 e 24.04 | Ubuntu | sim | sim |
+| elementary OS 7 e 8 | Ubuntu | sim | sim |
+| Debian 12 e mais novos | — | sim | sim |
+| LMDE 6 | Debian 12 | sim | sim |
+| Fedora, Arch, openSUSE | — | não (pacote próprio planejado) | sim |
+
+O pacote é sempre compilado no Ubuntu 22.04, a base suportada mais antiga, pra funcionar também nas distribuições mais novas. Para conferir a versão da `glibc` do seu sistema:
+
+```bash
+ldd --version | head -1
+```
 
 ## Instalação pelo pacote .deb
 
-> Ainda não existe pacote publicado. Quando houver, ele vai aparecer na página de Releases do GitHub.
+> Ainda não existe pacote publicado nos Releases do GitHub. Por enquanto, gere o pacote localmente seguindo o passo 5 de [Compilando a partir do código-fonte](#compilando-a-partir-do-código-fonte).
 
-O fluxo vai ser este:
+1. Instale o pacote:
 
-```bash
-sudo apt install ./ajazz-linux_<versão>_amd64.deb
-```
+   ```bash
+   sudo apt install ./ajazz-linux_0.1.0-1_amd64.deb
+   ```
 
-O pacote vai instalar o programa, a regra udev e o serviço de usuário do systemd. Depois de instalar, desconecte e reconecte o dispositivo.
+   O pacote instala:
+
+   | Arquivo | Função |
+   |---|---|
+   | `/usr/bin/ajazz-linux` | o programa |
+   | `/usr/lib/udev/rules.d/70-ajazz-linux.rules` | libera o acesso aos dispositivos sem `sudo` |
+   | `/usr/share/doc/ajazz-linux/README.md` | este tutorial |
+
+   Na instalação, o pacote recarrega as regras do udev automaticamente.
+
+2. Desconecte e reconecte o dispositivo, ou o receptor 2.4G.
+
+3. Teste:
+
+   ```bash
+   ajazz-linux list
+   ```
 
 Para remover:
 
@@ -59,7 +108,7 @@ sudo apt remove ajazz-linux
 
    ```bash
    sudo apt update
-   sudo apt install build-essential pkg-config libudev-dev curl git
+   sudo apt install build-essential curl git
    ```
 
 2. Instale o Rust, caso ainda não tenha:
@@ -77,23 +126,29 @@ sudo apt remove ajazz-linux
    cargo build --release
    ```
 
-4. Execute:
+4. Instale a regra udev, seguindo a seção [Permissões de acesso](#permissões-de-acesso-regra-udev), e execute:
 
    ```bash
-   ./target/release/ajazz-linux
+   ./target/release/ajazz-linux list
    ```
 
-5. Opcional: gere o pacote `.deb` localmente.
+5. Opcional: gere e instale o pacote `.deb`:
 
    ```bash
    cargo install cargo-deb
-   cargo deb
-   sudo apt install ./target/debian/ajazz-linux_*.deb
+   cargo deb -p ajazz-cli
+   sudo apt install ./target/debian/ajazz-linux_0.1.0-1_amd64.deb
+   ```
+
+6. Opcional: rode os testes:
+
+   ```bash
+   cargo test
    ```
 
 ## Permissões de acesso (regra udev)
 
-O programa fala com o dispositivo pelos arquivos `/dev/hidraw*`. Por padrão, só o root pode abrir esses arquivos. A regra udev libera o acesso para o usuário logado, sem precisar de `sudo`.
+O programa fala com o dispositivo pelos arquivos `/dev/hidraw*`. Por padrão, só o root pode abrir esses arquivos. A regra udev libera o acesso para o usuário logado, sem precisar de `sudo`. Quem instalou pelo `.deb` pode pular esta seção.
 
 1. Copie a regra:
 
@@ -116,6 +171,56 @@ O programa fala com o dispositivo pelos arquivos `/dev/hidraw*`. Por padrão, s�
    ls -l /dev/hidraw*
    ```
 
+## Uso
+
+### Listar os dispositivos suportados conectados
+
+```bash
+ajazz-linux list
+```
+
+```
+3151:502b  receiver  iot-driver  AJAZZ 2.4G Receiver  (/dev/hidraw8)
+```
+
+As colunas são: ID do dispositivo, tipo, família de protocolo, nome e o arquivo `hidraw` usado pra configuração.
+
+### Ver bateria e conexão
+
+```bash
+ajazz-linux status
+```
+
+```
+AJAZZ 2.4G Receiver: battery 97%, link connected
+```
+
+- `battery`: carga em porcentagem. Aparece `unknown` quando o dispositivo está dormindo ou ainda não respondeu.
+- `link`: `connected` quando o receptor está falando com o teclado ou mouse, `not ready` quando o dispositivo está desligado, dormindo ou fora de alcance. Pressione uma tecla ou mexa o mouse e rode de novo.
+
+Pelo cabo, a bateria pode aparecer como `unknown`, porque alguns modelos só informam a carga no modo sem fio.
+
+### Listar todas as interfaces HID
+
+```bash
+ajazz-linux interfaces
+```
+
+```
+/dev/hidraw5   3151:502b  interface 0  usage 0001:0006  2.4G Wireless Keyboard
+/dev/hidraw6   3151:502b  interface 1  usage 000c:0001  2.4G Wireless Keyboard
+/dev/hidraw8   3151:502b  interface 2  usage ffff:0002  2.4G Wireless Keyboard
+```
+
+Mostra todos os dispositivos HID do computador, inclusive os não suportados. Use a saída desse comando pra pedir suporte a um dispositivo novo.
+
+### Ajuda
+
+```bash
+ajazz-linux --help
+ajazz-linux --version
+```
+
 ## Identificando o seu dispositivo
 
 1. Liste os dispositivos USB e procure o seu:
@@ -126,45 +231,81 @@ O programa fala com o dispositivo pelos arquivos `/dev/hidraw*`. Por padrão, s�
 
    A linha tem o formato `ID xxxx:yyyy`. O primeiro número é o vendor ID e o segundo é o product ID. Exemplo: `ID 3151:502b 2.4G Wireless Keyboard`.
 
-2. Veja qual `hidraw` pertence a cada interface do dispositivo:
+2. Veja as interfaces HID do dispositivo:
 
    ```bash
-   for device in /sys/class/hidraw/hidraw*; do
-     echo "$(basename "$device"): $(grep HID_ID "$device/device/uevent") interface=$(basename "$(readlink -f "$device/device/..")")"
-   done
+   ajazz-linux interfaces
    ```
 
-3. Para abrir uma issue pedindo suporte, anexe também o descritor HID de cada interface. Troque `N` pelo número do hidraw:
+   Normalmente, a interface de configuração é a que tem `usage` começando com `ff` (página de uso do fabricante), como `ffff:0002`.
+
+3. Pra abrir uma issue pedindo suporte, anexe a saída dos dois comandos acima, o modelo exato (etiqueta embaixo do dispositivo) e o descritor HID da interface de configuração. Troque `N` pelo número do hidraw:
 
    ```bash
    xxd -p /sys/class/hidraw/hidrawN/device/report_descriptor | tr -d '\n'; echo
    ```
 
+## Adicionando um dispositivo novo
+
+Os dispositivos ficam no arquivo `crates/protocol/data/devices.toml`. Se o seu dispositivo usa uma família que já existe, basta adicionar uma entrada:
+
+```toml
+[[device]]
+name = "AJAZZ Example Keyboard"
+vendor_id = 0x3151
+product_id = 0x1234
+kind = "keyboard"
+family = "iot-driver"
+control_usage_page = 0xffff
+control_usage = 0x02
+```
+
+| Campo | Valores |
+|---|---|
+| `kind` | `keyboard`, `mouse` ou `receiver` |
+| `family` | `iot-driver` |
+| `control_usage_page` e `control_usage` | os dois números da coluna `usage` em `ajazz-linux interfaces`, da interface de configuração |
+
+Depois, recompile com `cargo build --release`, rode `cargo test` e confira com `ajazz-linux list`.
+
 ## Solução de problemas
 
 | Sintoma | Causa provável | Solução |
 |---|---|---|
-| Nenhum dispositivo encontrado | Falta a regra udev | Siga a seção [Permissões de acesso](#permissões-de-acesso-regra-udev) |
-| `Permission denied` ao abrir `/dev/hidraw*` | Regra udev não aplicada | Rode `sudo udevadm trigger` e reconecte o dispositivo |
-| O teclado responde pelo cabo, mas não pelo 2.4G | O receptor repassa os comandos de outro jeito | Abra uma issue com o modelo e o ID do receptor |
+| `No supported device found` | Dispositivo fora do banco de dispositivos | Veja [Adicionando um dispositivo novo](#adicionando-um-dispositivo-novo) |
+| `failed to access /dev/hidrawN: Permission denied` | Falta a regra udev | Siga a seção [Permissões de acesso](#permissões-de-acesso-regra-udev) |
+| `battery unknown, link not ready` | Teclado ou mouse dormindo, desligado ou longe | Pressione uma tecla e rode de novo |
+| O dispositivo responde pelo cabo, mas não pelo 2.4G | O receptor repassa os comandos de outro jeito | Abra uma issue com o modelo e o ID do receptor |
 | Nada funciona por Bluetooth | O firmware não expõe configuração por Bluetooth | Use o cabo ou o receptor 2.4G |
-| Erro de `glibc` ao instalar um `.deb` | Pacote compilado numa distribuição mais nova | Compile a partir do código-fonte |
+| Erro de `glibc` ao instalar o `.deb` | Distribuição mais antiga que o Ubuntu 22.04 | Compile a partir do código-fonte |
 
 ## Arquitetura
 
 ```
-crates/protocol   comandos USB de cada família de dispositivos
-crates/agent      serviço de usuário do systemd, dono do acesso aos dispositivos
-crates/gui        interface gráfica
-packaging         regra udev, serviço do systemd e configuração do .deb
+crates/protocol           biblioteca: acesso ao hidraw, detecção e protocolos
+  data/devices.toml       banco de dispositivos suportados
+  src/hidraw.rs           envio e leitura de feature reports
+  src/discovery.rs        enumeração das interfaces HID pelo sysfs
+  src/report_descriptor.rs  identificação da interface de configuração
+  src/detection.rs        cruza as interfaces com o banco de dispositivos
+  src/families/           um módulo por família de protocolo
+crates/cli                programa de linha de comando ajazz-linux
+packaging/udev            regra udev
+packaging/debian          scripts de instalação do .deb
 ```
 
-A interface gráfica nunca abre o dispositivo direto: ela conversa com o agente. Assim, dá pra trocar perfis e aplicar configurações mesmo com a janela fechada.
+Próximas peças:
+
+- `crates/agent`: serviço de usuário do systemd, dono do acesso aos dispositivos.
+- `crates/gui`: interface gráfica que conversa com o agente.
 
 ## Roteiro
 
-- [ ] Documentar o protocolo da família iot_driver (`3151`)
-- [ ] Leitura de bateria e versão do firmware
+- [x] Detecção automática dos dispositivos suportados
+- [x] Leitura de bateria e estado da conexão (linha de comando)
+- [x] Pacote `.deb` com regra udev
+- [ ] Documentar o protocolo completo da família iot-driver (`3151`)
+- [ ] Versão do firmware
 - [ ] Iluminação: cor, efeito, brilho e velocidade
 - [ ] RGB por tecla
 - [ ] Remapeamento de teclas e camadas
@@ -172,13 +313,15 @@ A interface gráfica nunca abre o dispositivo direto: ela conversa com o agente.
 - [ ] Teclas magnéticas: ponto de acionamento, rapid trigger e zona morta
 - [ ] Mouses: DPI, taxa de polling e botões
 - [ ] Agente como serviço do systemd
-- [ ] Interface gráfica
-- [ ] Pacote `.deb`
+- [ ] Interface gráfica com a porcentagem de bateria de cada dispositivo sem fio
+- [ ] Aviso de bateria fraca
+- [ ] Build automático do `.deb` no GitHub Actions em Ubuntu 22.04, publicado nos Releases
+- [ ] Pacotes para Fedora (`.rpm`) e Arch (AUR)
 
 ## Contribuindo
 
 1. Faça um fork e crie um branch: `git checkout -b feat/minha-funcionalidade`.
-2. Rode `cargo fmt` e `cargo clippy` antes de commitar.
+2. Rode `cargo fmt`, `cargo clippy --all-targets -- -D warnings` e `cargo test` antes de commitar.
 3. Siga o padrão de commits: [Conventional Commits](https://www.conventionalcommits.org/) com [gitmoji](https://gitmoji.dev/) no início.
 
    | Emoji | Tipo | Uso |
@@ -193,8 +336,9 @@ A interface gráfica nunca abre o dispositivo direto: ela conversa com o agente.
 
    Exemplo: `✨ feat(protocol): add battery status query`
 
-4. Use nomes completos e em inglês para variáveis e funções.
-5. Abra um pull request descrevendo o que mudou e em qual dispositivo você testou.
+4. Use nomes completos e em inglês para variáveis e funções, sem abreviações.
+5. Não coloque comentários nem docstrings no código: nomes claros fazem esse papel.
+6. Abra um pull request descrevendo o que mudou e em qual dispositivo você testou.
 
 ## Licença
 
