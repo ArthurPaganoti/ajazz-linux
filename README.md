@@ -2,7 +2,7 @@
 
 Configurador não oficial para periféricos AJAZZ no Linux: teclados (incluindo os magnéticos / Hall effect), mouses e outros dispositivos. A meta é ter tudo o que o software oficial do Windows oferece: iluminação RGB, efeitos de luz, macros, remapeamento de teclas, ajuste do ponto de acionamento das teclas magnéticas e nível de bateria.
 
-> **Status:** desenvolvimento inicial. Hoje o programa detecta os dispositivos suportados e mostra a bateria e o estado da conexão pela linha de comando. A interface gráfica e as configurações de luz, teclas e macros ainda estão em desenvolvimento. Este README é atualizado a cada funcionalidade nova.
+> **Status:** desenvolvimento inicial. Hoje o programa, pela linha de comando, detecta os dispositivos suportados, mostra bateria, modelo e firmware, e configura todos os efeitos de luz do AJAZZ AK680 MAX pelo cabo. A interface gráfica, as teclas magnéticas, as macros e o modo 2.4G ainda estão em desenvolvimento. Este README é atualizado a cada funcionalidade nova.
 
 ## Índice
 
@@ -24,6 +24,7 @@ Configurador não oficial para periféricos AJAZZ no Linux: teclados (incluindo 
 
 | Dispositivo | ID | Família | Funciona hoje |
 |---|---|---|---|
+| AJAZZ AK680 MAX (com fio) | `3151:502f` | iot-driver | detecção, modelo e firmware, todos os efeitos de luz, brilho, velocidade, direção e cor |
 | Receptor 2.4G AJAZZ (teclado sem fio) | `3151:502b` | iot-driver | detecção, bateria, estado da conexão |
 | AJAZZ AJ159 APEX (2.4G 8K) | `3151:5007` | iot-driver | detecção, bateria (não testado neste projeto) |
 | AJAZZ AJ159 APEX (com fio) | `3151:5008` | iot-driver | detecção (não testado neste projeto) |
@@ -192,13 +193,66 @@ ajazz-linux status
 ```
 
 ```
+AJAZZ AK680 MAX: battery unknown, charging
 AJAZZ 2.4G Receiver: battery 97%, link connected
 ```
 
 - `battery`: carga em porcentagem. Aparece `unknown` quando o dispositivo está dormindo ou ainda não respondeu.
 - `link`: `connected` quando o receptor está falando com o teclado ou mouse, `not ready` quando o dispositivo está desligado, dormindo ou fora de alcance. Pressione uma tecla ou mexa o mouse e rode de novo.
 
-Pelo cabo, a bateria pode aparecer como `unknown`, porque alguns modelos só informam a carga no modo sem fio.
+Pelo cabo, a bateria aparece como `unknown`, porque o teclado só informa a carga no modo sem fio. O estado de carga (`charging`, `fully charged`, `not charging`) aparece mesmo assim.
+
+### Ver modelo e firmware
+
+```bash
+ajazz-linux info
+```
+
+```
+AJAZZ AK680 MAX: model 2336, firmware 0x0317
+```
+
+Funciona com o teclado conectado pelo cabo.
+
+### Iluminação
+
+Os comandos de luz funcionam com o teclado conectado pelo cabo. A configuração fica gravada no teclado, então continua valendo depois no 2.4G ou no Bluetooth.
+
+Ver a configuração atual:
+
+```bash
+ajazz-linux lighting show
+```
+
+```
+AJAZZ AK680 MAX: effect wave, brightness 4, speed 3, direction left, color 00ff00
+```
+
+Listar os efeitos disponíveis, o que cada um aceita e as direções:
+
+```bash
+ajazz-linux lighting effects
+```
+
+Mudar a luz. Só os valores informados mudam; o resto continua como está:
+
+```bash
+ajazz-linux lighting set --effect always-on --color ff0000
+ajazz-linux lighting set --effect wave --direction left --speed 3
+ajazz-linux lighting set --effect breath --rainbow
+ajazz-linux lighting set --brightness 2
+ajazz-linux lighting set --effect off
+```
+
+| Opção | Valores |
+|---|---|
+| `--effect` | nome do efeito, como `always-on`, `breath`, `wave`, `ripple`, `snake`, `meteor`, `off` (lista completa em `lighting effects`) |
+| `--brightness` | de `0` a `4` |
+| `--speed` | de `0` (mais lento) a `4` (mais rápido) |
+| `--direction` | depende do efeito: `right`, `left`, `up`, `down`, `zigzag`, `return`, `outward`, `inward`, `clockwise`, `anticlockwise`, `upright`, `separate`, `intersect` |
+| `--color` | cor única em hexadecimal, como `ff0000` (vermelho), `00ff00` (verde), `0000ff` (azul) |
+| `--rainbow` | usa as cores do arco-íris no lugar de uma cor única |
+| `--picture-slot` | de `1` a `10`, imagem personalizada usada pelo efeito `user-picture` |
 
 ### Listar todas as interfaces HID
 
@@ -289,6 +343,8 @@ crates/protocol           biblioteca: acesso ao hidraw, detecção e protocolos
   src/report_descriptor.rs  identificação da interface de configuração
   src/detection.rs        cruza as interfaces com o banco de dispositivos
   src/families/           um módulo por família de protocolo
+    iot_driver/mod.rs     transporte, checksum, informações e bateria
+    iot_driver/lighting.rs  efeitos de luz, direções e cores
 crates/cli                programa de linha de comando ajazz-linux
 packaging/udev            regra udev
 packaging/debian          scripts de instalação do .deb
@@ -305,8 +361,9 @@ Próximas peças:
 - [x] Leitura de bateria e estado da conexão (linha de comando)
 - [x] Pacote `.deb` com regra udev
 - [ ] Documentar o protocolo completo da família iot-driver (`3151`)
-- [ ] Versão do firmware
-- [ ] Iluminação: cor, efeito, brilho e velocidade
+- [x] Modelo e versão do firmware
+- [x] Iluminação pelo cabo: todos os efeitos, cor, arco-íris, brilho, velocidade e direção
+- [ ] Iluminação e configuração pelo receptor 2.4G
 - [ ] RGB por tecla
 - [ ] Remapeamento de teclas e camadas
 - [ ] Macros

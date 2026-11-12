@@ -1,9 +1,13 @@
+pub mod lighting;
+
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
 use crate::error::ProtocolError;
 use crate::hidraw::HidrawDevice;
+
+use lighting::{LightingSettings, decode_lighting, encode_lighting};
 
 const FEATURE_REPORT_LENGTH: usize = 65;
 const COMMAND_BODY_LENGTH: usize = FEATURE_REPORT_LENGTH - 1;
@@ -17,7 +21,7 @@ const LINK_FLAGS_PAYLOAD_RANGE: std::ops::Range<usize> = 4..7;
 const STATUS_POLL_OPCODE: u8 = 0xF7;
 const GET_INFORMATION_OPCODE: u8 = 0x8F;
 const GET_LIGHTING_OPCODE: u8 = 0x87;
-const SET_LIGHTING_OPCODE: u8 = 0x07;
+const GET_BATTERY_OPCODE: u8 = 0x83;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChecksumPosition {
@@ -50,19 +54,17 @@ pub struct DeviceInformation {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RgbColor {
-    pub red: u8,
-    pub green: u8,
-    pub blue: u8,
+pub enum ChargingState {
+    Discharging,
+    Charging,
+    Full,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LightingSettings {
-    pub effect: u8,
-    pub brightness: u8,
-    pub speed: u8,
-    pub option: u8,
-    pub color: RgbColor,
+pub struct BatteryReport {
+    pub percent: Option<u8>,
+    pub charging_state: ChargingState,
+    pub low_battery_threshold: u8,
 }
 
 pub struct IotDriverDevice {
@@ -91,12 +93,18 @@ impl IotDriverDevice {
         parse_information(&response)
     }
 
+    pub fn query_battery(&self) -> Result<BatteryReport, ProtocolError> {
+        let response = self.transact(&[GET_BATTERY_OPCODE], ChecksumPosition::Byte7)?;
+        parse_battery(&response)
+    }
+
     pub fn read_lighting(&self) -> Result<LightingSettings, ProtocolError> {
         let response = self.transact(&[GET_LIGHTING_OPCODE], ChecksumPosition::Byte7)?;
-        parse_lighting(&response)
+        decode_lighting(&response)
     }
 
     pub fn write_lighting(&self, settings: &LightingSettings) -> Result<(), ProtocolError> {
+        settings.validate().map_err(ProtocolError::InvalidSetting)?;
         let body = encode_lighting(settings);
         self.transact(&body, ChecksumPosition::Byte8)?;
         Ok(())
@@ -174,46 +182,38 @@ pub fn parse_status_report(response: &[u8]) -> Result<StatusReport, ProtocolErro
     })
 }
 
+fn response_field(response_body: &[u8], index: usize) -> Result<u8, ProtocolError> {
+    response_body
+        .get(index)
+        .copied()
+        .ok_or_else(|| ProtocolError::UnexpectedResponse("response is too short".to_owned()))
+}
+
 pub fn parse_information(response_body: &[u8]) -> Result<DeviceInformation, ProtocolError> {
-    let field = |index: usize| {
-        response_body.get(index).copied().ok_or_else(|| {
-            ProtocolError::UnexpectedResponse("information response is too short".to_owned())
-        })
-    };
     Ok(DeviceInformation {
-        model_identifier: u16::from_le_bytes([field(1)?, field(2)?]),
-        firmware_version: u16::from_le_bytes([field(7)?, field(8)?]),
+        model_identifier: u16::from_le_bytes([
+            response_field(response_body, 1)?,
+            response_field(response_body, 2)?,
+        ]),
+        firmware_version: u16::from_le_bytes([
+            response_field(response_body, 7)?,
+            response_field(response_body, 8)?,
+        ]),
     })
 }
 
-pub fn parse_lighting(response_body: &[u8]) -> Result<LightingSettings, ProtocolError> {
-    let fields = response_body.get(1..8).ok_or_else(|| {
-        ProtocolError::UnexpectedResponse("lighting response is too short".to_owned())
-    })?;
-    Ok(LightingSettings {
-        effect: fields[0],
-        brightness: fields[1],
-        speed: fields[2],
-        option: fields[3],
-        color: RgbColor {
-            red: fields[4],
-            green: fields[5],
-            blue: fields[6],
-        },
+pub fn parse_battery(response_body: &[u8]) -> Result<BatteryReport, ProtocolError> {
+    let charging_state = match response_field(response_body, 2)? {
+        1 => ChargingState::Charging,
+        2 => ChargingState::Full,
+        _ => ChargingState::Discharging,
+    };
+    Ok(BatteryReport {
+        percent: Some(response_field(response_body, 1)?)
+            .filter(|percent| (1..=100).contains(percent)),
+        charging_state,
+        low_battery_threshold: response_field(response_body, 3)?,
     })
-}
-
-pub fn encode_lighting(settings: &LightingSettings) -> [u8; 8] {
-    [
-        SET_LIGHTING_OPCODE,
-        settings.effect,
-        settings.brightness,
-        settings.speed,
-        settings.option,
-        settings.color.red,
-        settings.color.green,
-        settings.color.blue,
-    ]
 }
 
 #[cfg(test)]
@@ -231,18 +231,8 @@ mod tests {
 
     #[test]
     fn builds_lighting_command_captured_from_vendor_application() {
-        let settings = LightingSettings {
-            effect: 0x01,
-            brightness: 0x04,
-            speed: 0x04,
-            option: 0x07,
-            color: RgbColor {
-                red: 0xFF,
-                green: 0x00,
-                blue: 0x00,
-            },
-        };
-        let command = build_command(&encode_lighting(&settings), ChecksumPosition::Byte8).unwrap();
+        let body = [0x07, 0x01, 0x04, 0x04, 0x07, 0xFF, 0x00, 0x00];
+        let command = build_command(&body, ChecksumPosition::Byte8).unwrap();
         assert_eq!(
             &command[1..10],
             &[0x07, 0x01, 0x04, 0x04, 0x07, 0xFF, 0x00, 0x00, 0xE9]
@@ -281,20 +271,16 @@ mod tests {
     }
 
     #[test]
-    fn parses_lighting_read_back_from_ak680_max() {
-        let response = [0x87, 0x01, 0x04, 0x04, 0x07, 0xFF, 0x00, 0x00, 0x00];
-        let settings = parse_lighting(&response).unwrap();
-        assert_eq!(settings.effect, 0x01);
-        assert_eq!(settings.brightness, 0x04);
-        assert_eq!(settings.option, 0x07);
+    fn parses_battery_report() {
+        let battery = parse_battery(&[0x83, 0x55, 0x01, 0x14]).unwrap();
+        assert_eq!(battery.percent, Some(85));
         assert_eq!(
-            settings.color,
-            RgbColor {
-                red: 0xFF,
-                green: 0x00,
-                blue: 0x00
-            }
+            parse_battery(&[0x83, 0x00, 0x01, 0x00]).unwrap().percent,
+            None
         );
+        assert_eq!(battery.charging_state, ChargingState::Charging);
+        assert_eq!(battery.low_battery_threshold, 20);
+        assert!(parse_battery(&[0x83]).is_err());
     }
 
     #[test]

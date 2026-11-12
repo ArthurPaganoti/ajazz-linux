@@ -14,6 +14,8 @@ pub enum ProtocolError {
     ReportTooLarge { length: usize, maximum: usize },
     #[error("unexpected response from device: {0}")]
     UnexpectedResponse(String),
+    #[error("invalid setting: {0}")]
+    InvalidSetting(String),
 }
 
 impl ProtocolError {

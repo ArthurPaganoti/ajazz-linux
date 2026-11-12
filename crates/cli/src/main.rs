@@ -1,6 +1,9 @@
 use std::process::ExitCode;
 
-use ajazz_protocol::families::iot_driver::{IotDriverDevice, LightingSettings, RgbColor};
+use ajazz_protocol::families::iot_driver::lighting::{
+    ColorMode, Direction, LightingEffect, LightingSettings, RgbColor,
+};
+use ajazz_protocol::families::iot_driver::{ChargingState, IotDriverDevice};
 use ajazz_protocol::{
     DeviceDatabase, DeviceKind, ProtocolError, ProtocolFamily, SupportedDevice,
     detect_supported_devices, enumerate_hid_interfaces,
@@ -39,37 +42,35 @@ enum Command {
 enum LightingAction {
     #[command(about = "Show current lighting settings")]
     Show,
+    #[command(about = "List available lighting effects and their directions")]
+    Effects,
     #[command(about = "Change lighting settings, keeping unspecified values unchanged")]
     Set(LightingArguments),
 }
 
 #[derive(Args)]
 struct LightingArguments {
-    #[arg(long, help = "Effect number")]
-    effect: Option<u8>,
-    #[arg(long, help = "Brightness level")]
+    #[arg(long, help = "Effect name, see `ajazz-linux lighting effects`")]
+    effect: Option<LightingEffect>,
+    #[arg(long, help = "Brightness from 0 to 4")]
     brightness: Option<u8>,
-    #[arg(long, help = "Animation speed level")]
+    #[arg(long, help = "Animation speed from 0 to 4")]
     speed: Option<u8>,
-    #[arg(long, help = "Effect option byte")]
-    option: Option<u8>,
-    #[arg(long, value_parser = parse_color, help = "Color in hexadecimal, for example ff0000")]
+    #[arg(long, help = "Animation direction, see `ajazz-linux lighting effects`")]
+    direction: Option<Direction>,
+    #[arg(long, help = "Single color in hexadecimal, for example ff0000")]
     color: Option<RgbColor>,
-}
-
-fn parse_color(text: &str) -> Result<RgbColor, String> {
-    let digits = text.trim_start_matches('#');
-    if digits.len() != 6 {
-        return Err("color must have six hexadecimal digits, for example ff0000".to_owned());
-    }
-    let component = |range: std::ops::Range<usize>| {
-        u8::from_str_radix(&digits[range], 16).map_err(|error| error.to_string())
-    };
-    Ok(RgbColor {
-        red: component(0..2)?,
-        green: component(2..4)?,
-        blue: component(4..6)?,
-    })
+    #[arg(
+        long,
+        conflicts_with = "color",
+        help = "Use rainbow colors instead of a single color"
+    )]
+    rainbow: bool,
+    #[arg(
+        long,
+        help = "Custom picture slot from 1 to 10, used by the user-picture effect"
+    )]
+    picture_slot: Option<u8>,
 }
 
 fn main() -> ExitCode {
@@ -130,30 +131,48 @@ fn list_devices() -> Result<(), ProtocolError> {
 }
 
 fn show_status() -> Result<(), ProtocolError> {
-    let receivers: Vec<SupportedDevice> = find_supported_devices()?
-        .into_iter()
-        .filter(|supported_device| supported_device.definition.kind == DeviceKind::Receiver)
-        .collect();
-    if receivers.is_empty() {
-        println!("No wireless receiver found.");
+    let supported_devices = find_supported_devices()?;
+    if supported_devices.is_empty() {
+        println!("No supported device found.");
         return Ok(());
     }
-    for receiver in receivers {
-        let device = IotDriverDevice::open(&receiver.control_interface.hidraw_path)?;
-        let status = device.query_status()?;
-        let battery_text = status
-            .battery_percent
-            .map(|percent| format!("{percent}%"))
-            .unwrap_or_else(|| "unknown".to_owned());
-        let link_text = if status.link_ready {
-            "connected"
-        } else {
-            "not ready"
-        };
-        println!(
-            "{}: battery {}, link {}",
-            receiver.definition.name, battery_text, link_text
-        );
+    for supported_device in supported_devices {
+        let definition = &supported_device.definition;
+        let device = IotDriverDevice::open(&supported_device.control_interface.hidraw_path)?;
+        match definition.kind {
+            DeviceKind::Receiver => {
+                let status = device.query_status()?;
+                let battery_text = status
+                    .battery_percent
+                    .map(|percent| format!("{percent}%"))
+                    .unwrap_or_else(|| "unknown".to_owned());
+                let link_text = if status.link_ready {
+                    "connected"
+                } else {
+                    "not ready"
+                };
+                println!(
+                    "{}: battery {}, link {}",
+                    definition.name, battery_text, link_text
+                );
+            }
+            DeviceKind::Keyboard | DeviceKind::Mouse => {
+                let battery = device.query_battery()?;
+                let charging_text = match battery.charging_state {
+                    ChargingState::Charging => "charging",
+                    ChargingState::Full => "fully charged",
+                    ChargingState::Discharging => "not charging",
+                };
+                let battery_text = battery
+                    .percent
+                    .map(|percent| format!("{percent}%"))
+                    .unwrap_or_else(|| "unknown".to_owned());
+                println!(
+                    "{}: battery {}, {}",
+                    definition.name, battery_text, charging_text
+                );
+            }
+        }
     }
     Ok(())
 }
@@ -175,7 +194,58 @@ fn show_information() -> Result<(), ProtocolError> {
     Ok(())
 }
 
+fn list_lighting_effects() {
+    for effect in LightingEffect::ALL {
+        let directions = effect
+            .directions()
+            .iter()
+            .map(|direction| direction.identifier())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut capabilities = Vec::new();
+        if effect.supports_brightness() {
+            capabilities.push("brightness");
+        }
+        if effect.supports_speed() {
+            capabilities.push("speed");
+        }
+        if effect.supports_color() {
+            capabilities.push("color");
+        }
+        let directions_text = if directions.is_empty() {
+            String::new()
+        } else {
+            format!("  directions: {directions}")
+        };
+        println!(
+            "{:<18} {}{}",
+            effect.identifier(),
+            capabilities.join(", "),
+            directions_text
+        );
+    }
+}
+
+fn describe_lighting(settings: &LightingSettings) -> String {
+    let color_text = match settings.color_mode {
+        ColorMode::Rainbow => "rainbow".to_owned(),
+        ColorMode::Single(color) => format!("color {color}"),
+    };
+    let direction_text = settings
+        .direction
+        .map(|direction| format!(", direction {direction}"))
+        .unwrap_or_default();
+    format!(
+        "effect {}, brightness {}, speed {}{}, {}",
+        settings.effect, settings.brightness, settings.speed, direction_text, color_text
+    )
+}
+
 fn run_lighting_action(action: LightingAction) -> Result<(), ProtocolError> {
+    if matches!(action, LightingAction::Effects) {
+        list_lighting_effects();
+        return Ok(());
+    }
     let keyboards = find_keyboards()?;
     if keyboards.is_empty() {
         println!("No supported keyboard connected by cable.");
@@ -185,29 +255,41 @@ fn run_lighting_action(action: LightingAction) -> Result<(), ProtocolError> {
         let device = IotDriverDevice::open(&keyboard.control_interface.hidraw_path)?;
         let current_settings = device.read_lighting()?;
         let displayed_settings = match &action {
-            LightingAction::Show => current_settings,
             LightingAction::Set(arguments) => {
+                let effect = arguments.effect.unwrap_or(current_settings.effect);
+                let direction = arguments.direction.or_else(|| {
+                    current_settings
+                        .direction
+                        .filter(|direction| effect.directions().contains(direction))
+                        .or_else(|| effect.directions().first().copied())
+                });
+                let color_mode = if arguments.rainbow {
+                    ColorMode::Rainbow
+                } else {
+                    arguments
+                        .color
+                        .map(ColorMode::Single)
+                        .unwrap_or(current_settings.color_mode)
+                };
                 let updated_settings = LightingSettings {
-                    effect: arguments.effect.unwrap_or(current_settings.effect),
+                    effect,
                     brightness: arguments.brightness.unwrap_or(current_settings.brightness),
                     speed: arguments.speed.unwrap_or(current_settings.speed),
-                    option: arguments.option.unwrap_or(current_settings.option),
-                    color: arguments.color.unwrap_or(current_settings.color),
+                    direction,
+                    user_picture_slot: arguments
+                        .picture_slot
+                        .unwrap_or(current_settings.user_picture_slot),
+                    color_mode,
                 };
                 device.write_lighting(&updated_settings)?;
                 device.read_lighting()?
             }
+            LightingAction::Show | LightingAction::Effects => current_settings,
         };
         println!(
-            "{}: effect {}, brightness {}, speed {}, option {}, color {:02x}{:02x}{:02x}",
+            "{}: {}",
             keyboard.definition.name,
-            displayed_settings.effect,
-            displayed_settings.brightness,
-            displayed_settings.speed,
-            displayed_settings.option,
-            displayed_settings.color.red,
-            displayed_settings.color.green,
-            displayed_settings.color.blue
+            describe_lighting(&displayed_settings)
         );
     }
     Ok(())
