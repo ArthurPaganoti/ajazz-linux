@@ -235,43 +235,52 @@ fn show_status() -> Result<(), ProtocolError> {
         println!("No supported device found.");
         return Ok(());
     }
-    for supported_device in supported_devices {
-        let definition = &supported_device.definition;
-        let device = IotDriverDevice::open(&supported_device.control_interface.hidraw_path)?;
-        match definition.kind {
-            DeviceKind::Receiver => {
-                let status = device.query_status()?;
-                let battery_text = status
-                    .battery_percent
-                    .map(|percent| format!("{percent}%"))
-                    .unwrap_or_else(|| "unknown".to_owned());
-                let link_text = if status.link_ready {
-                    "connected"
-                } else {
-                    "not ready"
-                };
-                println!(
-                    "{}: battery {}, link {}",
-                    definition.name, battery_text, link_text
-                );
-            }
-            DeviceKind::Keyboard | DeviceKind::Mouse => {
-                let battery = device.query_battery()?;
-                let charging_text = match battery.charging_state {
-                    ChargingState::Charging => "charging",
-                    ChargingState::Full => "fully charged",
-                    ChargingState::Discharging => "not charging",
-                };
-                let battery_text = battery
-                    .percent
-                    .map(|percent| format!("{percent}%"))
-                    .unwrap_or_else(|| "unknown".to_owned());
-                println!(
-                    "{}: battery {}, {}",
-                    definition.name, battery_text, charging_text
-                );
-            }
+    let mut receiver_battery = None;
+    for receiver in supported_devices
+        .iter()
+        .filter(|supported_device| supported_device.definition.kind == DeviceKind::Receiver)
+    {
+        let device = IotDriverDevice::open(&receiver.control_interface.hidraw_path)?;
+        let status = device.query_status()?;
+        if status.link_ready {
+            receiver_battery = receiver_battery.or(status.battery_percent);
         }
+        let battery_text = status
+            .battery_percent
+            .map(|percent| format!("{percent}%"))
+            .unwrap_or_else(|| "unknown".to_owned());
+        let link_text = if status.link_ready {
+            "connected"
+        } else {
+            "not ready"
+        };
+        println!(
+            "{}: battery {}, link {}",
+            receiver.definition.name, battery_text, link_text
+        );
+    }
+    for supported_device in supported_devices
+        .iter()
+        .filter(|supported_device| supported_device.definition.kind != DeviceKind::Receiver)
+    {
+        let device = IotDriverDevice::open(&supported_device.control_interface.hidraw_path)?;
+        let battery = device.query_battery()?;
+        let charging_text = match battery.charging_state {
+            ChargingState::Charging => "charging",
+            ChargingState::Full => "fully charged",
+            ChargingState::Discharging => "not charging",
+        };
+        let battery_text = match (battery.percent, receiver_battery) {
+            (Some(percent), _) => format!("{percent}%"),
+            (None, Some(percent)) => format!("{percent}% (reported by the wireless receiver)"),
+            (None, None) => {
+                "unknown (connect the wireless receiver to read it while charging)".to_owned()
+            }
+        };
+        println!(
+            "{}: battery {}, {}",
+            supported_device.definition.name, battery_text, charging_text
+        );
     }
     Ok(())
 }
