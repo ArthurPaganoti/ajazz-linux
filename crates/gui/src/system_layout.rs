@@ -1,8 +1,19 @@
+use std::path::PathBuf;
 use std::process::Command;
 
 const INPUT_SOURCES_SCHEMA: &str = "org.gnome.desktop.input-sources";
 
-pub const LAYOUT_CHOICES: [&str; 4] = ["us+intl", "us+altgr-intl", "us", "br"];
+pub const ESCAPE_TILDE_LAYOUT: &str = "ajazz+intl_escape_tilde";
+
+pub const LAYOUT_CHOICES: [&str; 5] = [ESCAPE_TILDE_LAYOUT, "us+intl", "us+altgr-intl", "us", "br"];
+
+const ESCAPE_TILDE_SYMBOLS: &str = r#"default partial alphanumeric_keys
+xkb_symbols "intl_escape_tilde" {
+    include "us(intl)"
+    name[Group1] = "English (US, intl., with dead keys, Shift+Esc tilde)";
+    key <ESC> { type[Group1] = "TWO_LEVEL", [ Escape, dead_tilde ] };
+};
+"#;
 
 type InputSource = (String, String);
 
@@ -15,10 +26,24 @@ pub fn read_active_layout() -> Option<String> {
 }
 
 pub fn apply_layout(layout: &str) -> Result<(), String> {
+    if layout == ESCAPE_TILDE_LAYOUT {
+        install_escape_tilde_symbols()?;
+    }
     let sources = move_to_front(read_sources("sources"), layout);
     write_sources("sources", &sources)?;
     let recently_used = move_to_front(read_sources("mru-sources"), layout);
     write_sources("mru-sources", &recently_used)
+}
+
+fn install_escape_tilde_symbols() -> Result<(), String> {
+    let configuration_directory = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .ok_or_else(|| "HOME is not set".to_string())?;
+    let symbols_directory = configuration_directory.join("xkb").join("symbols");
+    std::fs::create_dir_all(&symbols_directory).map_err(|error| error.to_string())?;
+    std::fs::write(symbols_directory.join("ajazz"), ESCAPE_TILDE_SYMBOLS)
+        .map_err(|error| error.to_string())
 }
 
 fn move_to_front(mut sources: Vec<InputSource>, layout: &str) -> Vec<InputSource> {

@@ -107,6 +107,7 @@ directions:
   intersect: "Intersect"
 
 layouts:
+  "ajazz+intl_escape_tilde": "English (dead keys, Shift+Esc = ~)"
   "us+intl": "English (international, dead keys)"
   "us+altgr-intl": "English (international, AltGr)"
   "us": "English (US)"

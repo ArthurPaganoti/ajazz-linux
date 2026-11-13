@@ -107,6 +107,7 @@ directions:
   intersect: "Cruzado"
 
 layouts:
+  "ajazz+intl_escape_tilde": "Inglês (teclas mortas, Shift+Esc = ~)"
   "us+intl": "Inglês (internacional, teclas mortas)"
   "us+altgr-intl": "Inglês (internacional, AltGr)"
   "us": "Inglês (EUA)"
