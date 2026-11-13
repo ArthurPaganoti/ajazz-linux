@@ -17,6 +17,7 @@ use rust_i18n::t;
 use crate::device_state::{
     ConnectionMode, KeyboardSnapshot, scan_devices, write_lighting, write_magnetism,
 };
+use crate::system_layout::{LAYOUT_CHOICES, apply_layout, read_active_layout};
 use crate::theme;
 
 const KEY_UNIT_PIXELS: f32 = 46.0;
@@ -62,6 +63,7 @@ pub struct AjazzApplication {
     status: StatusMessage,
     selected_keys: BTreeSet<usize>,
     magnetism_draft: Option<MagnetismProfile>,
+    active_layout: Option<String>,
 }
 
 impl AjazzApplication {
@@ -74,6 +76,7 @@ impl AjazzApplication {
             status: StatusMessage::Idle,
             selected_keys: BTreeSet::new(),
             magnetism_draft: None,
+            active_layout: read_active_layout(),
         };
         application.refresh(cx);
         application
@@ -365,6 +368,38 @@ impl AjazzApplication {
             );
         }
 
+        let mut layout_column = div().flex().flex_col().gap_1();
+        for layout in LAYOUT_CHOICES {
+            let is_active = self.active_layout.as_deref() == Some(layout);
+            layout_column = layout_column.child(
+                div()
+                    .id(SharedString::from(format!("layout-{layout}")))
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .text_xs()
+                    .cursor_pointer()
+                    .when(is_active, |button| {
+                        button.bg(theme::accent()).text_color(theme::accent_text())
+                    })
+                    .when(!is_active, |button| {
+                        button
+                            .bg(theme::card_background())
+                            .text_color(theme::primary_text())
+                            .hover(|button| button.bg(theme::hover_background()))
+                    })
+                    .on_click(cx.listener(move |application, _: &ClickEvent, _, cx| {
+                        application.status = match apply_layout(layout) {
+                            Ok(()) => StatusMessage::Saved,
+                            Err(message) => StatusMessage::Failed(message),
+                        };
+                        application.active_layout = read_active_layout();
+                        cx.notify();
+                    }))
+                    .child(t!(format!("layouts.{layout}")).to_string()),
+            );
+        }
+
         div()
             .flex()
             .flex_col()
@@ -429,7 +464,15 @@ impl AjazzApplication {
                             .text_color(theme::secondary_text())
                             .child(t!("app.language").to_string()),
                     )
-                    .child(language_row),
+                    .child(language_row)
+                    .child(
+                        div()
+                            .pt_2()
+                            .text_xs()
+                            .text_color(theme::secondary_text())
+                            .child(t!("app.system_layout").to_string()),
+                    )
+                    .child(layout_column),
             )
     }
 

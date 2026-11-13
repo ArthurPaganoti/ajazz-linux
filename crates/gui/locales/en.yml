@@ -5,6 +5,7 @@ app:
   scanning: "Looking for devices..."
   no_devices: "No supported device found. Connect the keyboard by cable and click Refresh."
   language: "Language"
+  system_layout: "Typing layout"
   saving: "Saving to the keyboard..."
   saved: "Settings saved to the keyboard."
   error: "Error: %{message}"
@@ -104,3 +105,9 @@ directions:
   upright: "Upright"
   separate: "Separate"
   intersect: "Intersect"
+
+layouts:
+  "us+intl": "English (international, dead keys)"
+  "us+altgr-intl": "English (international, AltGr)"
+  "us": "English (US)"
+  "br": "Portuguese (Brazil, ABNT2)"

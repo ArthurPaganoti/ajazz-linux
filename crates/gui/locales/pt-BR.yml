@@ -5,6 +5,7 @@ app:
   scanning: "Procurando equipamentos..."
   no_devices: "Nenhum equipamento suportado encontrado. Conecte o teclado pelo cabo e clique em Atualizar."
   language: "Idioma"
+  system_layout: "Layout de digitação"
   saving: "Salvando no teclado..."
   saved: "Configuração salva no teclado."
   error: "Erro: %{message}"
@@ -104,3 +105,9 @@ directions:
   upright: "Vertical"
   separate: "Separado"
   intersect: "Cruzado"
+
+layouts:
+  "us+intl": "Inglês (internacional, teclas mortas)"
+  "us+altgr-intl": "Inglês (internacional, AltGr)"
+  "us": "Inglês (EUA)"
+  "br": "Português (ABNT2)"
